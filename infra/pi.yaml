@@ -1,0 +1,14 @@
+services:
+  api:
+    platform: linux/arm64
+    environment:
+      APP_ORIGIN: https://${VAULT_IP:?Set VAULT_IP}:${VAULT_PORT:-8443}
+  proxy:
+    platform: linux/arm64
+    environment:
+      SITE_ADDRESS: https://${VAULT_IP}:8443
+      VAULT_IP: ${VAULT_IP}
+    ports: !override
+      - "${VAULT_IP}:${VAULT_PORT:-8443}:8443"
+    volumes:
+      - ./Caddyfile.pi:/etc/caddy/Caddyfile:ro
