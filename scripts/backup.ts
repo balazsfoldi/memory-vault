@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { backup, DatabaseSync } from "node:sqlite";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { mkdtemp, rm, readFile, open, link, mkdir } from "node:fs/promises";
@@ -31,6 +33,60 @@ export async function transfer(
       )
         throw Error("Invalid snapshot");
       db.prepare("select id from users").all();
+      if (
+        db.prepare("select name from sqlite_master where name='media'").get()
+      ) {
+        const dir = join(
+          dirname(action === "backup" ? source : target),
+          "media",
+        );
+        if (action === "backup")
+          db.exec(
+            "CREATE TABLE snapshot_files(id TEXT PRIMARY KEY,original BLOB,preview BLOB)",
+          );
+        else if (existsSync(target)) throw Error("Target already exists");
+        const items = db.prepare("select id,sha from media").all();
+        if (items.length && action === "restore")
+          mkdirSync(dir, { mode: 0o700 });
+        for (const { id, sha } of items) {
+          if (typeof id !== "string" || !/^([a-f0-9-]{36})$/.test(id))
+            throw Error("Invalid media reference");
+          const name = join(dir, id);
+          const data =
+            action === "backup"
+              ? {
+                  original: readFileSync(name),
+                  preview: readFileSync(name + ".webp"),
+                }
+              : db
+                  .prepare(
+                    "select original,preview from snapshot_files where id=?",
+                  )
+                  .get(id);
+          if (
+            !data ||
+            !(data.original instanceof Uint8Array) ||
+            !(data.preview instanceof Uint8Array) ||
+            createHash("sha256").update(data.original).digest("hex") !== sha
+          )
+            throw Error("Photo integrity failure");
+          if (action === "backup")
+            db.prepare("insert into snapshot_files values(?,?,?)").run(
+              id,
+              data.original,
+              data.preview,
+            );
+          else {
+            writeFileSync(name, data.original, { flag: "wx", mode: 0o600 });
+            writeFileSync(name + ".webp", data.preview, {
+              flag: "wx",
+              mode: 0o600,
+            });
+          }
+        }
+        if (action === "restore") db.exec("DROP TABLE snapshot_files; VACUUM");
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      }
       if (action === "restore")
         db.exec("DELETE FROM sessions; PRAGMA wal_checkpoint(TRUNCATE)");
     } finally {

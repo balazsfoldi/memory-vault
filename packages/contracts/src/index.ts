@@ -24,6 +24,7 @@ const names = T.Optional(
 );
 const meta = T.Object(
   {
+    mediaIds: T.Optional(T.Array(uuid, { uniqueItems: true, maxItems: 20 })),
     title: T.Optional(T.String({ maxLength: 120 })),
     people: names,
     tags: names,

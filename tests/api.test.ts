@@ -1,3 +1,6 @@
+import { transfer } from "../scripts/backup.ts";
+import { purge } from "../apps/api/src/files.ts";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -193,6 +196,78 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     "titkos",
   );
   assert.equal((await write()).statusCode, 409);
+  const photo = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const jarPath = "/collections/" + jar.json().id;
+  const upload = (payload: Buffer) =>
+    app.inject({
+      method: "POST",
+      url: prefix + jarPath + "/media",
+      headers: { ...headers, "content-type": "image/png" },
+      payload,
+    });
+  assert.equal((await upload(Buffer.from("invalid"))).statusCode, 415);
+  const staged = await upload(photo);
+  assert.equal(staged.statusCode, 201);
+  const pid = staged.json().id;
+  const bytes = "/media/" + pid + "/content";
+  assert.equal((await get(bytes)).statusCode, 404);
+  const photoId = randomUUID();
+  const result = await app.inject({
+    method: "POST",
+    url: prefix + url,
+    headers: { ...headers, "idempotency-key": photoId },
+    payload: {
+      id: photoId,
+      body: "",
+      eventDate: draft.eventDate,
+      meta: { mediaIds: [pid] },
+    },
+  });
+  assert.equal(result.statusCode, 201);
+  assert.deepEqual((await get(bytes)).rawPayload, photo);
+  assert(
+    (await get("/export.zip")).rawPayload.includes(
+      Buffer.from("media/" + pid + ".png"),
+    ),
+  );
+  assert.equal(
+    (await post(jarPath + "/seal", { confirm: true, revealAt: now + 1000 }))
+      .statusCode,
+    200,
+  );
+  assert.equal((await get(bytes)).statusCode, 404);
+  assert.equal((await get("/media/" + pid + "/thumbnail")).statusCode, 404);
+  assert(
+    !(await get("/export.zip")).rawPayload.includes(
+      Buffer.from("media/" + pid + ".png"),
+    ),
+  );
+  const key = Buffer.alloc(32, 5),
+    archive = join(tmp, "vault.enc");
+  await transfer("backup", path, archive, key);
+  await transfer("restore", archive, join(tmp, "recovery", "db.sqlite"), key);
+  assert.deepEqual(readFileSync(join(tmp, "recovery", "media", pid)), photo);
+  now += 1100;
+  assert.equal(
+    (
+      await app.inject({
+        method: "DELETE",
+        url: prefix + "/memories/" + photoId,
+        headers,
+        payload: { version: 1 },
+      })
+    ).statusCode,
+    200,
+  );
+  now += 30 * 86400000;
+  purge(store);
+  assert.equal(
+    store.db.prepare("select id from media where id=?").get(pid),
+    undefined,
+  );
   const rotated = await post("/auth/login", { email, password });
   assert.equal(rotated.statusCode, 200);
   assert.equal((await get(url)).statusCode, 401);

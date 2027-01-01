@@ -16,11 +16,17 @@ import {
   today,
   type Entry,
 } from "@vault/contracts";
+import { files } from "./files.ts";
 function project(row: Record<string, unknown>) {
   return { ...row, meta: JSON.parse(String(row.meta)) };
 }
 function validateEntry(body: Pick<Entry, "meta" | "body">) {
-  if (!body.body.trim() && !body.meta?.title?.trim()) fail(400);
+  if (
+    !body.body.trim() &&
+    !body.meta?.title?.trim() &&
+    !body.meta?.mediaIds?.length
+  )
+    fail(400);
   if ((body.meta?.lat === undefined) !== (body.meta?.lon === undefined))
     fail(400);
 }
@@ -170,6 +176,45 @@ export async function server(
         db.prepare("insert into audit values('logout',?,'ok')").run(Date.now());
         res.header("set-cookie", cookie("")).code(204).send();
       });
+      files(api, store);
+      api.post<{
+        Params: { id: string };
+        Body: { revealAt: number; confirm: boolean };
+      }>(
+        "/collections/:id/seal",
+        {
+          schema: {
+            params,
+            body: {
+              type: "object",
+              required: ["confirm", "revealAt"],
+              properties: {
+                confirm: { const: true },
+                revealAt: { type: "integer", maximum: 8640000000000000 },
+              },
+            },
+          },
+        },
+        async ({ params, actor, body }) =>
+          atomic(() => {
+            if (body.revealAt <= store.clock()) return fail(422);
+            if (
+              !db
+                .prepare(
+                  "update collections set revealAt=?,endsAt=coalesce(endsAt,?) where owner=? and id=? and type='JAR' and revealAt is null and (endsAt is null or endsAt<=?)",
+                )
+                .run(
+                  body.revealAt,
+                  body.revealAt,
+                  actor.id,
+                  params.id,
+                  body.revealAt,
+                ).changes
+            )
+              return fail(409);
+            return { ok: true };
+          }),
+      );
       api.get("/openapi.json", async () => app.swagger());
       api.post<{ Body: { title: string; revealAt?: number; endsAt?: number } }>(
         "/collections",
@@ -424,7 +469,7 @@ export async function server(
             atomic(() => {
               const row = db
                 .prepare(
-                  "select collection,version,deleted from memories where id=? and author=?",
+                  "select collection,version,deleted,meta from memories where id=? and author=?",
                 )
                 .get(params.id, actor.id);
               if (!row || !allowed(actor.id, String(row.collection)))
@@ -435,6 +480,12 @@ export async function server(
               )
                 return fail(409);
               if (edit) {
+                if (
+                  body.meta &&
+                  JSON.stringify(body.meta.mediaIds || []) !==
+                    JSON.stringify(JSON.parse(String(row.meta)).mediaIds || [])
+                )
+                  return fail(409);
                 validateEntry(body);
                 if (body.eventDate > today()) return fail(422);
                 db.prepare(
@@ -507,6 +558,16 @@ export async function server(
                 key,
                 JSON.stringify(body.meta || {}),
               );
+              for (const id of body.meta?.mediaIds || []) {
+                if (
+                  !db
+                    .prepare(
+                      "update media set memory=? where id=? and collection=? and uploader=? and memory is null",
+                    )
+                    .run(body.id, id, params.id, actor.id).changes
+                )
+                  return fail(409);
+              }
             }
             return { id: body.id, createdAt, status: "saved", version: 1 };
           });

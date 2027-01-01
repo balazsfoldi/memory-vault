@@ -7,6 +7,17 @@ if (
   (!origin.startsWith("https://") && origin !== "http://localhost:" + port)
 )
   throw Error("Use an exact HTTPS origin or localhost");
-const app = await server(open(), origin);
+import { purge } from "./files.ts";
+const store = open();
+const cleanup = () => {
+  try {
+    purge(store);
+  } catch {
+    console.error("cleanup failed");
+  }
+};
+cleanup();
+setInterval(cleanup, 3600000).unref();
+const app = await server(store, origin);
 await app.listen({ host: process.env.BIND_HOST || "127.0.0.1", port });
 console.log(origin);

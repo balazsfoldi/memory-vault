@@ -28,3 +28,4 @@ Check before the affected part of each epic. Except where marked resolved, sugge
 | Q-22 | MV-013|Which reference network, host and CI provider?|Record reproducible profiles before measuring |
 | Q-23 | MV-012|How should optional time, precision, links and favorites round-trip?|Version the export schema and document omissions |
 | Q-24 | MV-004|How are anonymous health checks reconciled with §2 access limits?|Restrict operational probes to internal service access |
+Q-04 and Q-09 resolved by owner. Populated jars may be sealed after explicit warning. Purge trashed entries automatically after 30 days.

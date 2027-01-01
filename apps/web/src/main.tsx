@@ -63,6 +63,9 @@ function App() {
     );
   }
   const [trash, setTrash] = useState<Memory[]>([]);
+  const uploads = useRef(new Map<File, string>());
+  const [progress, setProgress] = useState("");
+  const abort = useRef<AbortController | null>(null);
   const [detail, setDetail] = useState<Memory>();
   const [notice, setNotice] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -212,7 +215,50 @@ function App() {
         const body = value("body"),
           eventDate = value("eventDate");
         const meta = metadata(form);
-        if (!body && !meta.title) throw Error("Írj néhány szót az emlékről.");
+        const photos = form
+          .getAll("photos")
+          .filter((x): x is File => x instanceof File && x.size > 0);
+        if (photos.length > 20) throw Error("Legfeljebb 20 fotó csatolható.");
+        meta.mediaIds = [];
+        abort.current = new AbortController();
+        try {
+          for (const file of photos) {
+            setProgress(
+              "Fotó feltöltése: " +
+                (meta.mediaIds.length + 1) +
+                " / " +
+                photos.length,
+            );
+            let id = uploads.current.get(file);
+            if (!id) {
+              const response = await fetch(
+                "/api/v1/collections/" + active + "/media",
+                {
+                  method: "POST",
+                  headers: {
+                    "x-csrf-token": user.csrf,
+                    "content-type": file.type,
+                  },
+                  body: file,
+                  signal: abort.current.signal,
+                },
+              );
+              if (!response.ok)
+                throw Error(
+                  response.status === 415
+                    ? "Csak JPEG, PNG és WebP képet tölthetsz fel."
+                    : "A feltöltés sikertelen. Ellenőrizd a méretet és próbáld újra.",
+                );
+              id = String((await response.json()).id);
+              uploads.current.set(file, id);
+            }
+            meta.mediaIds.push(id);
+          }
+        } finally {
+          setProgress("");
+        }
+        if (!body && !meta.title && !photos.length)
+          throw Error("Írj néhány szót az emlékről.");
         if (
           pending.current?.body !== body ||
           JSON.stringify(pending.current.meta) !== JSON.stringify(meta) ||
@@ -389,6 +435,46 @@ function App() {
                 {art}
               </section>
               <div role="status">{notice}</div>
+              <details>
+                <summary>Adatkezelés</summary>
+                <a href="/api/v1/export.zip" download>
+                  Olvasható emlékek exportálása ZIP-be
+                </a>
+                <p>
+                  A lezárt és törölt emlékek kimaradnak. Az eredeti képek
+                  helyadatokat tartalmazhatnak.
+                </p>
+                {current.type === "JAR" && !current.revealAt && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const revealAt = new Date(
+                        String(new FormData(e.currentTarget).get("date")),
+                      ).getTime();
+                      if (
+                        confirm(
+                          "A már mentett emlékek, fotók és a lomtár is rejtve maradnak a felbontásig. A dátum nem hozható előre. A korábbi letöltések megmaradnak. Biztosan lezárod?",
+                        )
+                      )
+                        void run(async () => {
+                          await api("/collections/" + active + "/seal", {
+                            confirm: true,
+                            revealAt,
+                          });
+                          setPage({ items: [], next: null });
+                          setTrash([]);
+                          await load(active);
+                        });
+                    }}
+                  >
+                    <label>
+                      Felbontás ideje
+                      <input type="datetime-local" name="date" required />
+                    </label>
+                    <button disabled={disabled}>Üveg lezárása</button>
+                  </form>
+                )}
+              </details>
               {current.type === "JAR" && (
                 <details>
                   <summary>Hetek emlékkel: {weeks.length}</summary>
@@ -494,6 +580,18 @@ function App() {
                       >
                         <time>{date(m.eventDate)}</time>
                         {m.source && <small>{m.source}</small>}
+                        {m.meta?.mediaIds?.[0] && (
+                          <img
+                            loading="lazy"
+                            width="100%"
+                            alt="Csatolt fénykép"
+                            src={
+                              "/api/v1/media/" +
+                              m.meta.mediaIds[0] +
+                              "/thumbnail"
+                            }
+                          />
+                        )}
                         <span>
                           <strong>{m.meta?.title}</strong>
                           {m.meta?.title && <br />}
@@ -536,6 +634,7 @@ function App() {
           setError("");
           setDetail(undefined);
           pending.current = undefined;
+          uploads.current.clear();
           dialog.current?.querySelector("form")?.reset();
         }}
       >
@@ -602,7 +701,10 @@ function App() {
                     {
                       version: detail.version,
                       body: f.get("body"),
-                      meta: metadata(f),
+                      meta: {
+                        ...metadata(f),
+                        mediaIds: detail.meta?.mediaIds || [],
+                      },
                       eventDate: f.get("eventDate"),
                     },
                     undefined,
@@ -613,6 +715,15 @@ function App() {
                 });
               }}
             >
+              {detail.meta?.mediaIds?.map((id) => (
+                <a key={id} href={"/api/v1/media/" + id + "/content"} download>
+                  <img
+                    width="100%"
+                    src={"/api/v1/media/" + id + "/thumbnail"}
+                    alt="Eredeti fotó letöltése"
+                  />
+                </a>
+              ))}
               <Fields meta={detail.meta} />
               <label>
                 Emlék szövege
@@ -689,6 +800,20 @@ function App() {
               <>
                 <p>{current?.title}</p>
                 <Fields />
+                <label>
+                  Fotók
+                  <input
+                    name="photos"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                  />
+                </label>
+                {progress && (
+                  <button type="button" onClick={() => abort.current?.abort()}>
+                    {progress} · Mégse
+                  </button>
+                )}
                 <label>
                   Mi történt?
                   <textarea

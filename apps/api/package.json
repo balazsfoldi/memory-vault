@@ -8,6 +8,11 @@
     "@fastify/swagger": "^9",
     "@vault/contracts": "workspace:*",
     "@vault/db": "workspace:*",
-    "fastify": "^5.6"
+    "fastify": "^5.6",
+    "sharp": "~0.35.6",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/yazl": "^3.3.1"
   }
 }
