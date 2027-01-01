@@ -22,6 +22,9 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(page.getByText("Emlék elmentve.")).toBeVisible();
   await page.reload();
   await button("Ma kisütött").click();
+  await button("Legyen borítókép").click();
+  await expect(page.locator("img.cover")).toBeVisible();
+  await button("Ma kisütött").click();
   await expect(page.getByRole("dialog")).toContainText("Ma kisütött");
   await page.getByLabel("Emlék szövege").fill("Sétáltunk az erdőben");
   await button("Módosítás mentése").click();
@@ -47,6 +50,7 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await button("Üveg lezárása").click();
   await expect(page.getByText("Lezárt üveg", { exact: true })).toBeVisible();
   await expect(button("Sétáltunk")).toHaveCount(0);
+  await expect(page.locator("img.cover")).toHaveCount(0);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(360);

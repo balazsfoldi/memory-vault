@@ -77,6 +77,13 @@ function App() {
   const current = jars.find((c) => c.id === active);
   function clear() {
     setUser(undefined);
+    setJarTrash([]);
+    setDraftText("");
+    setFilter(undefined);
+    setWeeks([]);
+    uploads.current.clear();
+    pending.current = undefined;
+    setView("jar");
     setTrash([]);
     setJars([]);
     setPage({ items: [], next: null });
