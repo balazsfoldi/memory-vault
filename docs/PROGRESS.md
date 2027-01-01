@@ -43,3 +43,5 @@ Use [installation instructions](runbooks/INSTALL.md). Test on trusted HTTPS befo
 ## Raspberry Pi preview · 2027-01-01
 
 MV-002.02 and MV-010.01 remain IN_REVIEW. [Pi deployment](runbooks/PI.md) provides an ARM64 Compose override, private-address HTTPS, interactive bootstrap and pre-update SQLite copy. Both linux/arm64 images built and started under Docker Desktop emulation. The HTTPS shell, manifest and liveness endpoint returned 200 with a verified test CA. A stopped test volume copy opened with user_version 1 and integrity_check ok. This was an empty test database. Physical Pi, SSH transfer, populated disaster recovery, phone trust and VPN routing remain unverified.
+
+MV-012.03–04 IN_REVIEW · pnpm test and typecheck pass with isolated encrypted SQLite restore and wrong-key refusal. Pi schedule and off-host drill pending.
