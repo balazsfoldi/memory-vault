@@ -36,6 +36,25 @@ const meta = T.Object(
     ),
     lat: T.Optional(T.Number({ minimum: -90, maximum: 90 })),
     lon: T.Optional(T.Number({ minimum: -180, maximum: 180 })),
+    music: T.Optional(
+      T.Array(
+        T.Object(
+          {
+            artist: field,
+            song: field,
+            url: T.Optional(
+              T.String({
+                format: "uri",
+                pattern: "^https://",
+                maxLength: 2000,
+              }),
+            ),
+          },
+          { additionalProperties: false },
+        ),
+        { maxItems: 20 },
+      ),
+    ),
     artist: field,
     song: field,
     url: T.Optional(

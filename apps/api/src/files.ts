@@ -37,15 +37,19 @@ export function files(api: FastifyInstance, store: Store) {
   const fail = (statusCode: number): never => {
     throw Object.assign(Error(), { statusCode });
   };
+  api.get("/storage", async () => ({ low: store.storage().low }));
+  const max = Number(process.env.MAX_PHOTO_BYTES || 26214400);
+  if (!Number.isSafeInteger(max) || max < 1)
+    throw Error("Invalid MAX_PHOTO_BYTES");
   api.addContentTypeParser(
     ["image/jpeg", "image/webp", "image/png"],
-    { parseAs: "buffer", bodyLimit: 25 * 1024 * 1024 },
+    { parseAs: "buffer", bodyLimit: max },
     (_r, b, done) => done(null, b),
   );
   type Path = { Params: { id: string } };
   api.post<Path & { Body: Buffer }>(
     "/collections/:id/media",
-    { bodyLimit: Number(process.env.MAX_PHOTO_BYTES || 26214400) },
+    { bodyLimit: max },
     async ({ actor, params, body, headers }, res) => {
       const writable = () =>
         db
@@ -74,8 +78,10 @@ export function files(api: FastifyInstance, store: Store) {
         .catch(() => fail(415));
       const id = randomUUID(),
         path = join(media, id);
-      mkdirSync(media, { recursive: true, mode: 0o700 });
+      if (store.storage().free < body.length + thumb.length + 1048576)
+        return fail(507);
       try {
+        mkdirSync(media, { recursive: true, mode: 0o700 });
         await writeFile(path, body, { flag: "wx", mode: 0o600 });
         await writeFile(path + ".webp", thumb, { flag: "wx", mode: 0o600 });
         if (!writable()) return fail(409);

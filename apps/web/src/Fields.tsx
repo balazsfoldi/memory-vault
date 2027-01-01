@@ -23,6 +23,14 @@ export function metadata(form: FormData): Meta {
     ...(text("accuracy") ? { accuracy: Number(text("accuracy")) } : {}),
     ...(text("eventTime") ? { eventTime: text("eventTime") } : {}),
     ...(lat ? { lat: Number(lat), lon: Number(lon) } : {}),
+    music: form
+      .getAll("track")
+      .map((v, i) => ({
+        song: String(v).trim(),
+        artist: text("artist" + i),
+        ...(text("url" + i) ? { url: text("url" + i) } : {}),
+      }))
+      .filter((t) => t.song || t.artist || t.url),
     artist: text("artist"),
     song: text("song"),
     ...(text("url") ? { url: text("url") } : {}),
@@ -39,6 +47,7 @@ export function Fields({
     people: [],
     tags: [],
   });
+  const [tracks, setTracks] = useState(meta.music?.length || 0);
   const [gps, setGps] = useState("");
   useEffect(() => {
     const abort = new AbortController();
@@ -185,6 +194,41 @@ export function Fields({
           <a href={meta.url} target="_blank" rel="noreferrer">
             Dal megnyitása ↗
           </a>
+        )}
+        {Array.from({ length: tracks }, (_, i) => (
+          <fieldset key={i}>
+            <legend>{i + 2}. dal</legend>
+            <label>
+              Előadó
+              <input
+                name={"artist" + i}
+                defaultValue={meta.music?.[i]?.artist}
+              />
+            </label>
+            <label>
+              Dal
+              <input name="track" defaultValue={meta.music?.[i]?.song} />
+            </label>
+            <label>
+              Zenei link
+              <input
+                type="url"
+                pattern="https://.+"
+                name={"url" + i}
+                defaultValue={meta.music?.[i]?.url}
+              />
+            </label>
+            {meta.music?.[i]?.url?.startsWith("https://") && (
+              <a href={meta.music[i]?.url} target="_blank" rel="noreferrer">
+                Dal megnyitása ↗
+              </a>
+            )}
+          </fieldset>
+        ))}
+        {tracks < 20 && (
+          <button type="button" onClick={() => setTracks(tracks + 1)}>
+            Újabb dal
+          </button>
         )}
       </details>
     </>

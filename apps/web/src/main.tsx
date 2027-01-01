@@ -67,6 +67,7 @@ function App() {
   const [draftText, setDraftText] = useState("");
   const [trash, setTrash] = useState<Memory[]>([]);
   const uploads = useRef(new Map<File, string>());
+  const [low, setLow] = useState(false);
   const [progress, setProgress] = useState("");
   const abort = useRef<AbortController | null>(null);
   const [detail, setDetail] = useState<Memory>();
@@ -162,6 +163,7 @@ function App() {
       cursor = batch.length === 30 ? "?before=" + batch[29]!.id : "";
     } while (cursor);
     setJars(all);
+    setLow((await api<{ low: boolean }>("/storage")).low);
     const target = id || all[0]?.id;
     if (target) await select(target);
   }
@@ -251,9 +253,11 @@ function App() {
               );
               if (!response.ok)
                 throw Error(
-                  response.status === 415
-                    ? "Csak JPEG, PNG és WebP képet tölthetsz fel."
-                    : "A feltöltés sikertelen. Ellenőrizd a méretet és próbáld újra.",
+                  response.status === 507
+                    ? "Nincs elég szabad tárhely a szerveren."
+                    : response.status === 415
+                      ? "Csak JPEG, PNG és WebP képet tölthetsz fel."
+                      : "A feltöltés sikertelen. Ellenőrizd a méretet és próbáld újra.",
                 );
               id = String((await response.json()).id);
               uploads.current.set(file, id);
@@ -465,6 +469,12 @@ function App() {
                 )}
               </section>
               <div role="status">{notice}</div>
+              {low && (
+                <p role="alert">
+                  A tárhely legalább 80%-a megtelt. Ellenőrizd a szerver szabad
+                  helyét.
+                </p>
+              )}
               <Reminders api={api} id={active} />
               <details>
                 <summary>Adatkezelés</summary>

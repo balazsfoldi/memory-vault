@@ -209,6 +209,12 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
       payload,
     });
   assert.equal((await upload(Buffer.from("invalid"))).statusCode, 415);
+  const storage = store.storage;
+  store.storage = () => ({ low: true, free: 0 });
+  assert.equal((await get("/storage")).json().low, true);
+  assert.equal((await upload(photo)).statusCode, 507);
+  assert.equal(store.db.prepare("select count(*) n from media").get()?.n, 0);
+  store.storage = storage;
   const staged = await upload(photo);
   assert.equal(staged.statusCode, 201);
   const pid = staged.json().id;

@@ -1,3 +1,4 @@
+import { statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -84,5 +85,16 @@ export function open(
       .toSQL();
     return db.prepare(q.sql).get(...q.params.map(String));
   };
-  return { db, atomic, allowed, clock, media: dirname(file) + "/media" };
+  const storage = () => {
+    const { bavail, bsize, blocks } = statfsSync(dirname(file));
+    return { free: bavail * bsize, low: blocks > 0 && bavail / blocks <= 0.2 };
+  };
+  return {
+    db,
+    atomic,
+    allowed,
+    clock,
+    storage,
+    media: dirname(file) + "/media",
+  };
 }
