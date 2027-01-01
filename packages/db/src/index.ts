@@ -59,7 +59,11 @@ export function open(
       db.exec(
         readFileSync(new URL("../migrations/006.sql", import.meta.url), "utf8"),
       );
-    else if (version !== 6) throw Error("Unsupported DB version");
+    if (Number(version) < 7)
+      db.exec(
+        readFileSync(new URL("../migrations/007.sql", import.meta.url), "utf8"),
+      );
+    else if (version !== 7) throw Error("Unsupported DB version");
   });
   const orm = new QueryBuilder();
   const allowed = (user: string, id: string) => {

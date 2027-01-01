@@ -12,6 +12,13 @@ type Store = ReturnType<typeof open>;
 const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 export function purge({ db, clock, atomic, media }: Store) {
   atomic(() => {
+    for (const row of db
+      .prepare("select id from collections where removed<=?")
+      .all(clock() - 30 * day)) {
+      for (const table of ["reminders", "media", "memories"])
+        db.prepare("delete from " + table + " where collection=?").run(row.id!);
+      db.prepare("delete from collections where id=?").run(row.id!);
+    }
     db.prepare("delete from memories where deleted<=?").run(clock() - 30 * day);
     db.prepare("delete from media where memory is null and created<=?").run(
       clock() - day,
@@ -43,7 +50,7 @@ export function files(api: FastifyInstance, store: Store) {
       const writable = () =>
         db
           .prepare(
-            "select id from collections where id=? and owner=? and (endsAt is null or endsAt>vault_now())",
+            "select id from collections where archived=0 and removed is null and (startsAt is null or startsAt<=vault_now()) and id=? and owner=? and (endsAt is null or endsAt>vault_now())",
           )
           .get(params.id, actor.id);
       if (!writable()) return fail(404);

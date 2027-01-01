@@ -9,6 +9,7 @@ export const credentials = T.Object(
 );
 export const jar = T.Object(
   {
+    startsAt: T.Optional(T.Integer()),
     revealAt: T.Optional(T.Integer()),
     endsAt: T.Optional(T.Integer()),
     title: T.String({ minLength: 1, maxLength: 80, pattern: "\\S" }),
@@ -54,6 +55,7 @@ export const collection = T.Object({
   title: T.String(),
   type: T.Union([T.Literal("ARCHIVE"), T.Literal("JAR")]),
   total: T.Integer(),
+  archived: T.Optional(T.Integer()),
   revealAt: T.Optional(T.Union([T.Integer(), T.Null()])),
   locked: T.Optional(T.Integer()),
   closed: T.Optional(T.Integer()),

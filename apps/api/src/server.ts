@@ -168,6 +168,123 @@ export async function server(
           hash: sha(token),
         };
       });
+      api.post<{ Body: { current: string; password: string } }>(
+        "/auth/password",
+        {
+          schema: {
+            body: {
+              type: "object",
+              required: ["current", "password"],
+              properties: {
+                current: credentials.properties.password,
+                password: credentials.properties.password,
+              },
+            },
+          },
+          config: { rateLimit: { max: 5, timeWindow: 60000 } },
+        },
+        async ({ actor, body }, res) => {
+          const previous = String(
+            db.prepare("select password from users where id=?").get(actor.id)
+              ?.password,
+          );
+          if (!(await verify(body.current, previous))) return fail(403);
+          const next = await derive(body.password);
+          atomic(() => {
+            if (
+              !db
+                .prepare(
+                  "update users set password=? where id=? and password=?",
+                )
+                .run(next, actor.id, previous).changes
+            )
+              fail(409);
+            db.prepare("delete from sessions where user=?").run(actor.id);
+            db.prepare("insert into audit values('password',?,'ok')").run(
+              Date.now(),
+            );
+          });
+          return res.header("set-cookie", cookie("")).code(204).send();
+        },
+      );
+      api.post("/auth/revoke", async ({ actor }) => ({
+        revoked: db
+          .prepare("delete from sessions where user=? and hash<>?")
+          .run(actor.id, actor.hash).changes,
+      }));
+      api.get("/collections/trash", async ({ actor }) =>
+        db
+          .prepare(
+            "select id,title from collections where owner=? and removed is not null",
+          )
+          .all(actor.id),
+      );
+      for (const op of ["archive", "delete", "restore"]) {
+        api.post<{ Params: { id: string }; Body: { confirm?: boolean } }>(
+          "/collections/:id/" + op,
+          { schema: { params } },
+          async ({ params, actor, body }) => {
+            if (body?.confirm !== true) return fail(400);
+            const stmt = op === "archive" ? "archived=1" : "removed=?";
+            if (
+              !db
+                .prepare(
+                  "update collections set " +
+                    stmt +
+                    " where owner=? and id=? and type='JAR' and removed is " +
+                    (op === "restore" ? "not null" : "null"),
+                )
+                .run(
+                  ...(op === "archive"
+                    ? []
+                    : [op === "delete" ? store.clock() : null]),
+                  actor.id,
+                  params.id,
+                ).changes
+            )
+              return fail(404);
+            return { ok: true };
+          },
+        );
+      }
+      api.get<{ Params: { id: string } }>(
+        "/collections/:id/draft",
+        { schema: { params } },
+        async ({ actor, params }) =>
+          db
+            .prepare(
+              "select body from drafts join collections c on c.id=drafts.collection where c.owner=? and c.id=? and c.removed is null",
+            )
+            .get(actor.id, params.id) || { body: "" },
+      );
+      api.post<{ Params: { id: string }; Body: { body: string } }>(
+        "/collections/:id/draft",
+        {
+          schema: {
+            params,
+            body: {
+              type: "object",
+              required: ["body"],
+              properties: { body: entry.properties.body },
+            },
+          },
+        },
+        async ({ actor, params, body }) => {
+          if (
+            !db
+              .prepare(
+                "select id from collections where owner=? and id=? and removed is null and archived=0",
+              )
+              .get(actor.id, params.id)
+          )
+            return fail(404);
+          db.prepare("insert or replace into drafts values(?,?)").run(
+            params.id,
+            body.body,
+          );
+          return { ok: true };
+        },
+      );
       api.get("/auth/me", async ({ actor }) => ({
         email: actor.email,
         csrf: actor.csrf,
@@ -203,7 +320,7 @@ export async function server(
             if (
               !db
                 .prepare(
-                  "update collections set revealAt=?,endsAt=coalesce(endsAt,?) where owner=? and id=? and type='JAR' and revealAt is null and (endsAt is null or endsAt<=?)",
+                  "update collections set revealAt=?,endsAt=coalesce(endsAt,?) where owner=? and id=? and type='JAR' and archived=0 and removed is null and revealAt is null and (endsAt is null or endsAt<=?)",
                 )
                 .run(
                   body.revealAt,
@@ -218,12 +335,25 @@ export async function server(
           }),
       );
       api.get("/openapi.json", async () => app.swagger());
-      api.post<{ Body: { title: string; revealAt?: number; endsAt?: number } }>(
+      api.post<{
+        Body: {
+          title: string;
+          startsAt?: number;
+          revealAt?: number;
+          endsAt?: number;
+        };
+      }>(
         "/collections",
         { schema: { body: jar, response: { 201: collection } } },
         async ({ actor, body }, res) => {
           const id = randomUUID();
           const end = body.endsAt ?? body.revealAt;
+          if (
+            body.startsAt !== undefined &&
+            end !== undefined &&
+            body.startsAt >= end
+          )
+            return fail(422);
           if (
             (end !== undefined && end <= store.clock()) ||
             (body.revealAt !== undefined &&
@@ -231,11 +361,12 @@ export async function server(
           )
             return fail(422);
           db.prepare(
-            "insert into collections(id,owner,title,type,revealAt,endsAt) values(?,?,?,'JAR',?,?)",
+            "insert into collections(id,owner,title,type,startsAt,revealAt,endsAt) values(?,?,?,'JAR',?,?,?)",
           ).run(
             id,
             actor.id,
             body.title.trim(),
+            body.startsAt ?? null,
             body.revealAt ?? null,
             end ?? null,
           );
@@ -255,7 +386,7 @@ export async function server(
             return fail(400);
           return db
             .prepare(
-              "select id,title,type,revealAt,coalesce(revealAt>vault_now(),0) locked,coalesce(endsAt<=vault_now(),0) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
+              "select id,title,type,archived,revealAt,coalesce(revealAt>vault_now(),0) locked,(archived or coalesce(startsAt>vault_now(),0) or coalesce(endsAt<=vault_now(),0)) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where removed is null and owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
             )
             .all(actor.id, before ?? null, before ?? null, actor.id);
         },
@@ -333,7 +464,9 @@ export async function server(
         async ({ params, actor }) => {
           if (
             !db
-              .prepare("select id from collections where id=? and owner=?")
+              .prepare(
+                "select id from collections where removed is null and id=? and owner=?",
+              )
               .get(params.id, actor.id)
           )
             return fail(404);
@@ -392,7 +525,9 @@ export async function server(
           if (!allowed(actor.id, params.id)) {
             if (
               !db
-                .prepare("select id from collections where id=? and owner=?")
+                .prepare(
+                  "select id from collections where removed is null and id=? and owner=?",
+                )
                 .get(params.id, actor.id)
             )
               return fail(404);
@@ -474,7 +609,13 @@ export async function server(
                   "select collection,version,deleted,meta from memories where id=? and author=?",
                 )
                 .get(params.id, actor.id);
-              if (!row || !allowed(actor.id, String(row.collection)))
+              if (
+                !row ||
+                !allowed(actor.id, String(row.collection)) ||
+                db
+                  .prepare("select archived from collections where id=?")
+                  .get(String(row.collection))?.archived
+              )
                 return fail(404);
               if (
                 row.version !== body.version ||
@@ -521,7 +662,7 @@ export async function server(
           const result = atomic(() => {
             const destination = db
               .prepare(
-                "select endsAt from collections where id=? and owner=? and lock_mode='OPEN'",
+                "select endsAt from collections where removed is null and archived=0 and (startsAt is null or startsAt<=vault_now()) and id=? and owner=? and lock_mode='OPEN'",
               )
               .get(params.id, actor.id);
             if (!destination) return fail(404);
@@ -571,6 +712,10 @@ export async function server(
                   return fail(409);
               }
             }
+            db.prepare("delete from drafts where collection=? and body=?").run(
+              params.id,
+              body.body,
+            );
             return { id: body.id, createdAt, status: "saved", version: 1 };
           });
           return res.code(201).send(result);

@@ -268,6 +268,19 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     store.db.prepare("select id from media where id=?").get(pid),
     undefined,
   );
+  assert.equal(
+    (await post(jarPath + "/archive", { confirm: true })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await post(jarPath + "/delete", { confirm: true })).statusCode,
+    200,
+  );
+  assert.equal((await get(url)).statusCode, 404);
+  assert.equal(
+    (await post(jarPath + "/restore", { confirm: true })).statusCode,
+    200,
+  );
   const rotated = await post("/auth/login", { email, password });
   assert.equal(rotated.statusCode, 200);
   assert.equal((await get(url)).statusCode, 401);

@@ -63,6 +63,8 @@ function App() {
       more ? { ...result, items: [...page.items, ...result.items] } : result,
     );
   }
+  const [jarTrash, setJarTrash] = useState<Collection[]>([]);
+  const [draftText, setDraftText] = useState("");
   const [trash, setTrash] = useState<Memory[]>([]);
   const uploads = useRef(new Map<File, string>());
   const [progress, setProgress] = useState("");
@@ -206,6 +208,9 @@ function App() {
           title: value("title"),
           ...(value("reveal")
             ? { revealAt: new Date(value("reveal")).getTime() }
+            : {}),
+          ...(value("start")
+            ? { startsAt: new Date(value("start")).getTime() }
             : {}),
           ...(value("end") ? { endsAt: new Date(value("end")).getTime() } : {}),
         });
@@ -390,6 +395,7 @@ function App() {
               disabled={disabled}
               onClick={() =>
                 run(async () => {
+                  setJarTrash(await api<Collection[]>("/collections/trash"));
                   setTrash(await api<Memory[]>("/trash"));
                   show("trash");
                 })
@@ -428,7 +434,18 @@ function App() {
                   <button
                     className="primary"
                     disabled={disabled || !!current.closed}
-                    onClick={() => show("memory")}
+                    onClick={() =>
+                      run(async () => {
+                        setDraftText(
+                          (
+                            await api<{ body: string }>(
+                              "/collections/" + active + "/draft",
+                            )
+                          ).body,
+                        );
+                        show("memory");
+                      })
+                    }
                   >
                     ＋ Új emlék
                   </button>
@@ -439,6 +456,101 @@ function App() {
               <Reminders api={api} id={active} />
               <details>
                 <summary>Adatkezelés</summary>
+                {current.type === "JAR" && (
+                  <div className="actions">
+                    {!current.archived ? (
+                      <button
+                        disabled={disabled}
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "Az archiválás végleg írásvédetté teszi az üveget. Folytatod?",
+                            )
+                          )
+                            void run(async () => {
+                              await api("/collections/" + active + "/archive", {
+                                confirm: true,
+                              });
+                              await load(active);
+                            });
+                        }}
+                      >
+                        Archiválás
+                      </button>
+                    ) : (
+                      <span>Archiválva</span>
+                    )}
+                    <button
+                      disabled={disabled}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Az egész üveg a lomtárba kerül, majd 30 nap után végleg törlődik. Folytatod?",
+                          )
+                        )
+                          void run(async () => {
+                            await api("/collections/" + active + "/delete", {
+                              confirm: true,
+                            });
+                            setPage({ items: [], next: null });
+                            await load();
+                          });
+                      }}
+                    >
+                      Üveg törlése
+                    </button>
+                  </div>
+                )}
+                <details>
+                  <summary>Fiókbiztonság</summary>
+                  <button
+                    disabled={disabled}
+                    onClick={() =>
+                      run(async () => {
+                        await api("/auth/revoke", {});
+                        setNotice("A többi eszköz kijelentkezett.");
+                      })
+                    }
+                  >
+                    Más eszközök kijelentkeztetése
+                  </button>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const f = new FormData(e.currentTarget);
+                      void run(async () => {
+                        await api("/auth/password", {
+                          current: f.get("current"),
+                          password: f.get("password"),
+                        });
+                        clear();
+                      });
+                    }}
+                  >
+                    <label>
+                      Jelenlegi jelszó
+                      <input
+                        name="current"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                      />
+                    </label>
+                    <label>
+                      Új jelszó
+                      <input
+                        name="password"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={12}
+                        required
+                      />
+                    </label>
+                    <button disabled={disabled}>
+                      Jelszócsere és kijelentkezés
+                    </button>
+                  </form>
+                </details>
                 <a href="/api/v1/export.zip" download>
                   Olvasható emlékek exportálása ZIP-be
                 </a>
@@ -670,7 +782,26 @@ function App() {
         ) : view === "trash" ? (
           <>
             {alert}
-            {!trash.length && <p>A lomtár üres.</p>}
+            {jarTrash.map((j) => (
+              <p key={j.id}>
+                {j.title}{" "}
+                <button
+                  disabled={disabled}
+                  onClick={() =>
+                    run(async () => {
+                      await api("/collections/" + j.id + "/restore", {
+                        confirm: true,
+                      });
+                      dialog.current?.close();
+                      await load(j.id);
+                    })
+                  }
+                >
+                  Üveg visszaállítása
+                </button>
+              </p>
+            ))}
+            {!jarTrash.length && !trash.length && <p>A lomtár üres.</p>}
             {trash.map((m) => (
               <article key={m.id}>
                 <p>{m.body}</p>
@@ -785,6 +916,10 @@ function App() {
                   />
                 </label>
                 <label>
+                  Gyűjtés kezdete (opcionális)
+                  <input type="datetime-local" name="start" />
+                </label>
+                <label>
                   Gyűjtés vége (opcionális)
                   <input type="datetime-local" name="end" />
                 </label>
@@ -822,8 +957,29 @@ function App() {
                     rows={6}
                     name="body"
                     maxLength={20000}
+                    defaultValue={draftText}
                     placeholder="Egy pillanat, amit szeretnék megőrizni…"
                   />
+                </label>
+                <label>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={(e) => {
+                      const body = new FormData(e.currentTarget.form!).get(
+                        "body",
+                      );
+                      void run(async () => {
+                        await api("/collections/" + active + "/draft", {
+                          body,
+                        });
+                        dialog.current?.close();
+                        setNotice("A szöveges piszkozat mentve.");
+                      });
+                    }}
+                  >
+                    Csak a szöveg mentése piszkozatként
+                  </button>
                 </label>
                 <label>
                   Az emlék napja

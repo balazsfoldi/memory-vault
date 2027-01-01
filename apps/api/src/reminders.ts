@@ -40,7 +40,7 @@ export function reminders(
   api.get("/reminders", async ({ actor }) => {
     const rules = db
       .prepare(
-        "select r.*,c.title,c.endsAt from reminders r join collections c on c.id=r.collection where c.owner=?",
+        "select r.*,c.title,c.endsAt from reminders r join collections c on c.id=r.collection where c.removed is null and c.archived=0 and c.owner=?",
       )
       .all(actor.id);
     return rules.map((row) => ({
