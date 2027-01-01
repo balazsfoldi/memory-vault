@@ -1,0 +1,16 @@
+{
+  "name": "@vault/web",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "^19",
+    "react-dom": "^19",
+    "@vault/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "vite-plugin-pwa": "^1",
+    "sharp": "^0.34"
+  }
+}

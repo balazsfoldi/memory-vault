@@ -1,0 +1,13 @@
+{
+  "name": "@vault/api",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fastify/rate-limit": "^10",
+    "@fastify/static": "^11.0.0",
+    "@fastify/swagger": "^9",
+    "@vault/contracts": "workspace:*",
+    "@vault/db": "workspace:*",
+    "fastify": "^5.6"
+  }
+}

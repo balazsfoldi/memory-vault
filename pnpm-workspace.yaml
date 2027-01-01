@@ -1,0 +1,6 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+minimumReleaseAgeStrict: true
+overrides:
+  '@fastify/static>glob': '15.0.14'
