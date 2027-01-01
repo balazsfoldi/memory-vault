@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Fields, metadata } from "./Fields.tsx";
+import { Reminders } from "./Reminders.tsx";
 import { Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -435,6 +436,7 @@ function App() {
                 {art}
               </section>
               <div role="status">{notice}</div>
+              <Reminders api={api} id={active} />
               <details>
                 <summary>Adatkezelés</summary>
                 <a href="/api/v1/export.zip" download>

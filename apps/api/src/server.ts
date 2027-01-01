@@ -17,6 +17,7 @@ import {
   type Entry,
 } from "@vault/contracts";
 import { files } from "./files.ts";
+import { reminders } from "./reminders.ts";
 function project(row: Record<string, unknown>) {
   return { ...row, meta: JSON.parse(String(row.meta)) };
 }
@@ -177,6 +178,7 @@ export async function server(
         res.header("set-cookie", cookie("")).code(204).send();
       });
       files(api, store);
+      reminders(api, store);
       api.post<{
         Params: { id: string };
         Body: { revealAt: number; confirm: boolean };
