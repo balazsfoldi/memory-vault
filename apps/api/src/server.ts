@@ -86,7 +86,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "0.1.0" } },
+    openapi: { info: { title: "Memory Vault", version: "1.0.0-rc.1" } },
   });
   await app.register(rate, { global: false });
   app.get(prefix + "/health/live", async () => ({ ok: true }));

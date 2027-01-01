@@ -1,6 +1,6 @@
-# Memory Vault 0.1.0 – telepíthető előzetes
+# Memory Vault 1.0.0-rc.1 – kiadásra jelölt verzió
 
-A verzió nyitott üvegeket és a tulajdonos privát archívumát kezeli. A dátum alapja Europe/Budapest. A mentéshez hálózat kell. Nincs még időzár, fotó, szerkesztés, törlés, export vagy automatikus biztonsági mentés. Próbához használj kitalált adatokat.
+A verzió nyitott üvegeket és a tulajdonos privát archívumát kezeli. A dátum alapja Europe/Budapest. A mentéshez hálózat kell. A lezárt üvegek, fotók, szerkesztés, 30 napos lomtár és ZIP-export elérhető. A titkosított mentéshez külön kulcs és ütemezés kell, lásd a [mentési útmutatót](BACKUP.md). Próbához használj kitalált adatokat.
 
 ## Windows és Docker Desktop
 

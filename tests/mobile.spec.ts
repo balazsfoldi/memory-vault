@@ -14,7 +14,11 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(page.getByRole("heading", { name: "Téli üveg" })).toBeVisible();
   await button("Új emlék").click();
   await page.getByLabel("Mi történt?").fill("Ma kisütött a nap.");
+  await page
+    .locator("input[type=file]")
+    .setInputFiles("apps/web/dist/icon-192.png");
   await button("Emlék mentése").click();
+  await expect(page.getByAltText("Csatolt fénykép")).toBeVisible();
   await expect(page.getByText("Emlék elmentve.")).toBeVisible();
   await page.reload();
   await button("Ma kisütött").click();
@@ -33,6 +37,9 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(button("Sétáltunk")).toBeVisible();
   await button("Vissza").click();
   await page.getByText("Adatkezelés", { exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByText("Olvasható emlékek exportálása ZIP-be").click();
+  await (await download).saveAs("test-results/export.zip");
   await page.getByLabel("Felbontás ideje").fill("2099-01-01T10:00");
   page.once("dialog", (d) => d.accept());
   await button("Üveg lezárása").click();

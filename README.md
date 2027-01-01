@@ -3,7 +3,9 @@ A private, self-hosted digital memory archive and happiness jar for preserving l
 
 ## Status
 
-First installable preview (0.1.0). A single owner can capture dated text in an open jar or private archive and read it again after restarting. Installation caches the shell only. Keep irreplaceable originals elsewhere until backup and restore are verified.
+Release candidate 1.0.0-rc.1. A single owner can keep a private archive, collect photos and notes in timed jars, browse a searchable timeline, set in-app reminders and export readable memories. Installation caches the shell only.
+
+Read the [release checklist](docs/RELEASE.md), [Pi upgrade instructions](docs/runbooks/PI.md) and [backup procedures](docs/runbooks/BACKUP.md) before upgrading. Keep originals separately until your own restore drill passes.
 
 ## Első indítás
 

@@ -33,6 +33,10 @@ References use local SPEC.md v1.0. Epic mappings include their child tasks in th
 | NFR-08 | MV-017.01|Quota and eviction warnings, no silent save failure |
 | NFR-09 | MV-013.02|Frozen lockfile, vulnerability report and reproducible image comparison |
 
+## RC verification
+
+The API integration test covers owner bootstrap, session rotation, negative writes, idempotency, FTS, visibility transitions, photo access, export omissions and recovery. The backup test covers wrong keys and collisions. The upgrade test covers migrations from the preview, ISO week 53 and re-opening. The reminder test exercises Budapest DST and February. The mobile browser test covers capture with a photo, editing, trash, restore, search, download, sealing and offline shell. These tests cover portions of the following scenarios. See [release gates](RELEASE.md) for missing evidence.
+
 ## Acceptance scenarios
 
 | ID | Primary task | Expected result |

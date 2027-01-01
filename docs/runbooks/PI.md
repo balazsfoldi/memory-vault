@@ -1,4 +1,4 @@
-# Raspberry Pi 5 · Memory Vault 0.1.0
+# Raspberry Pi 5 · Memory Vault 1.0.0-rc.1
 
 ARM64 Raspberry Pi OS, futó Docker, Compose 2.24.4 vagy újabb, bash, curl és internetkapcsolat szükséges. A telepítő a Docker parancsot a jelenlegi felhasználóval futtatja. A Pi IP-címét érdemes lefoglalni a router DHCP-beállításaiban. A csomag külön, memory-vault-pi nevű projektet használ. A PC-n lévő fiókot és adatokat nem másolja át.
 
@@ -24,4 +24,4 @@ iPhone-on telepítsd a profilt és engedélyezd a tanúsítvány teljes megbízh
 
 A ~/memory-vault mappából a bash scripts/pi.sh status, stop, start és reset műveletek használhatók. Frissítéshez tartsd meg a régi csomagot, és készíts külön védett mentést is. Az új csomagot üres könyvtárba bontsd, és onnan futtasd a bash scripts/pi.sh update parancsot. A régi API fusson. A szkript az új build után röviden leállítja az írásokat, majd a teljes adatbázis-könyvtárat helyi másolatba menti. Ez a másolat titkosítatlan és nem véd SSD-hiba ellen.
 
-Hibánál ellenőrizd a konténerek állapotát és naplóit. Ne töröld a köteteket. Csak egyező adatbázissémával indítsd a régi csomagot. Eltérő séma esetén elkülönített visszaállítás szükséges. Automatikus katasztrófa-helyreállítás nincs. A verzió csak nyitott üvegeket és szöveget kezel. Pótolhatatlan emlékekhez továbbra is legyen külön mentés.
+Hibánál ellenőrizd a konténerek állapotát és naplóit. Ne töröld a köteteket. Csak egyező adatbázissémával indítsd a régi csomagot. Eltérő séma esetén elkülönített visszaállítás szükséges. Automatikus katasztrófa-helyreállítás nincs. A [titkosított mentést](BACKUP.md) külön kell beállítani. Pótolhatatlan emlékekhez továbbra is legyen külön mentés.

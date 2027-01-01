@@ -53,3 +53,4 @@ MV-008, MV-009, MV-012 IN_REVIEW · Migration 005 adds media and deletion cleanu
 MV-011.04–05 IN_REVIEW · Migration 006 enables per-collection opt-in reminders and acknowledgements. T15 Budapest DST and month-end checks passed. In-app polling only while open.
 MV-013 IN_REVIEW · Tested populated schema 001 through 006 twice including FTS, ISO week 53 and integrity checks. Corrected mixed trash clock exposed by slower runs. Extended 360px Chromium path passed edit, delete, restore, search and seal.
 MV-004, MV-005 and MV-006 IN_REVIEW · Migration 007, password rotation, other-session revocation, per-jar text drafts, collection start, archive, removal and restore. API, preview upgrade, build and Chromium checks passed.
+MV-013 IN_REVIEW · 1.0.0-rc.1 mobile capture with PNG, edit, restore, search, ZIP download and seal passed. Independent Python zipfile reader verified manifest hashes. See RELEASE.md for remaining gates.

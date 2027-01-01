@@ -558,36 +558,38 @@ function App() {
                   A lezárt és törölt emlékek kimaradnak. Az eredeti képek
                   helyadatokat tartalmazhatnak.
                 </p>
-                {current.type === "JAR" && !current.revealAt && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const revealAt = new Date(
-                        String(new FormData(e.currentTarget).get("date")),
-                      ).getTime();
-                      if (
-                        confirm(
-                          "A már mentett emlékek, fotók és a lomtár is rejtve maradnak a felbontásig. A dátum nem hozható előre. A korábbi letöltések megmaradnak. Biztosan lezárod?",
+                {current.type === "JAR" &&
+                  !current.archived &&
+                  !current.revealAt && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const revealAt = new Date(
+                          String(new FormData(e.currentTarget).get("date")),
+                        ).getTime();
+                        if (
+                          confirm(
+                            "A már mentett emlékek, fotók és a lomtár is rejtve maradnak a felbontásig. A dátum nem hozható előre. A korábbi letöltések megmaradnak. Biztosan lezárod?",
+                          )
                         )
-                      )
-                        void run(async () => {
-                          await api("/collections/" + active + "/seal", {
-                            confirm: true,
-                            revealAt,
+                          void run(async () => {
+                            await api("/collections/" + active + "/seal", {
+                              confirm: true,
+                              revealAt,
+                            });
+                            setPage({ items: [], next: null });
+                            setTrash([]);
+                            await load(active);
                           });
-                          setPage({ items: [], next: null });
-                          setTrash([]);
-                          await load(active);
-                        });
-                    }}
-                  >
-                    <label>
-                      Felbontás ideje
-                      <input type="datetime-local" name="date" required />
-                    </label>
-                    <button disabled={disabled}>Üveg lezárása</button>
-                  </form>
-                )}
+                      }}
+                    >
+                      <label>
+                        Felbontás ideje
+                        <input type="datetime-local" name="date" required />
+                      </label>
+                      <button disabled={disabled}>Üveg lezárása</button>
+                    </form>
+                  )}
               </details>
               {current.type === "JAR" && (
                 <details>
