@@ -1,0 +1,40 @@
+name: memory-vault
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: api
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:4000}
+    volumes:
+      - db:/vault/data
+    read_only: true
+    restart: unless-stopped
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/live').then(r=>process.exit(r.ok?0:1))"]
+      interval: 20s
+      timeout: 5s
+  proxy:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: proxy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://:8080}
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:4000}:8080"
+      - "${HTTPS_BIND:-127.0.0.1:4443}:8443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+    mem_limit: 128m
+    read_only: true
+volumes:
+  db:
+  caddy_data:
+  caddy_config:
