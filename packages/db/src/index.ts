@@ -1,0 +1,56 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { QueryBuilder } from "drizzle-orm/sqlite-core";
+import { and, eq } from "drizzle-orm";
+
+const collections = sqliteTable("collections", {
+  id: text().primaryKey(),
+  owner: text().notNull(),
+  type: text().notNull(),
+  title: text().notNull(),
+  mode: text("lock_mode").notNull(),
+});
+export function open(file = process.env.DATABASE_PATH || "data/vault.sqlite") {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(file);
+  db.exec(
+    "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;",
+  );
+  function atomic<T>(fn: () => T) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = fn();
+      db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+  atomic(() => {
+    const version = db.prepare("pragma user_version").get()?.user_version;
+    if (version === 0)
+      db.exec(
+        readFileSync(new URL("../migrations/001.sql", import.meta.url), "utf8"),
+      );
+    else if (version !== 1) throw Error("Unsupported DB version");
+  });
+  const orm = new QueryBuilder();
+  const allowed = (user: string, id: string) => {
+    const q = orm
+      .select()
+      .from(collections)
+      .where(
+        and(
+          eq(collections.owner, user),
+          eq(collections.id, id),
+          eq(collections.mode, "OPEN"),
+        ),
+      )
+      .toSQL();
+    return db.prepare(q.sql).get(...q.params.map(String));
+  };
+  return { db, atomic, allowed };
+}
