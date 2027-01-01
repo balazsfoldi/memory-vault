@@ -1,0 +1,61 @@
+# Requirements matrix
+
+References use local SPEC.md v1.0. Epic mappings include their child tasks in the [plan](DEVELOPMENT_PLAN.md). Scenarios are direct links to the primary verification task. Repeat negative tests whenever a new channel appears.
+
+| Requirement | Epics | Verification |
+|---|---|---|
+| FR-01 Identity | MV-004, MV-014, MV-015 | Bootstrap race, expiry, rotation, session revocation |
+| FR-02 Collections | MV-005, MV-008, MV-015 | One private archive, read-only archive, copy and trash boundaries |
+| FR-03 Memories | MV-006, MV-007, MV-008 | Field limits, date rules, media-only entry, immutable metadata |
+| FR-04 Jars | MV-009, MV-027 | Server-time transitions and resumable reveal |
+| FR-05 Media | MV-008, MV-011, MV-016 | Integrity, limits, retries, protected delivery |
+| FR-06 Metadata | MV-006, MV-025 | Catalog isolation, consent and coordinate bounds |
+| FR-07 Reminders | MV-011, MV-019 | Calendar scheduling, delivery fallback |
+| FR-08 Offline | MV-017, MV-018, MV-021 | Account isolation and durable replay |
+| FR-09 Discovery | MV-011, MV-022 | Stable cursor and authorized FTS |
+| FR-10 Core | MV-023 | Per-user isolation |
+| FR-11 Anniversaries | MV-024 | Local dates and leap day |
+| FR-12 Map | MV-025 | Privacy, clustering and provider failure |
+| FR-13 Wrapped | MV-026 | Deterministic authorized metrics |
+| FR-14 Portability | MV-012, MV-020, MV-021 | Independent reader, rollback and recovery |
+
+## Non-functional gates
+
+| Target | Primary tasks | Evidence |
+|---|---|---|
+| NFR-01 | MV-007.01|360 px mobile layout without horizontal scroll |
+| NFR-02 | MV-028.01|10,000 entries and five active users, list p95 under 500 ms excluding media |
+| NFR-03 | MV-028.01|Mobile shell p75 under 2.5 seconds on documented network profile |
+| NFR-04 | MV-013.02|AMD64 and ARM64 images under representative load on 2 vCPU and 2 GB |
+| NFR-05 | MV-012.04|RPO at most 24 hours and RTO at most four hours |
+| NFR-06 | MV-028.02|WCAG 2.2 AA automated and manual audit |
+| NFR-07 | MV-012.01|Versioned export readable without application |
+| NFR-08 | MV-017.01|Quota and eviction warnings, no silent save failure |
+| NFR-09 | MV-013.02|Frozen lockfile, vulnerability report and reproducible image comparison |
+
+## Acceptance scenarios
+
+| ID | Primary task | Expected result |
+|---|---|---|
+| T01 | MV-011.01|Owner entry visible in timeline |
+| T02 | MV-015.01|Foreign collection returns 404 without metadata |
+| T03 | MV-015.01|Viewer POST returns 403 with no writes |
+| T04 | MV-009.02|Sealed save exposes receipt and count only |
+| T05 | MV-013.01|Detail, media, search and export suppress sealed data |
+| T06 | MV-009.04|Reveal denied 1 ms before and allowed at and after boundary |
+| T07 | MV-014.02|Concurrent invitation acceptance has one winner |
+| T08 | MV-018.01|Reconnect after restart preserves media exactly once |
+| T09 | MV-006.03|Lost response retry creates no duplicate |
+| T10 | MV-018.02|Revocation blocks sync and retains draft |
+| T11 | MV-018.02|Expired window never redirects draft |
+| T12 | MV-008.01|Reject false MIME, excess size and traversal |
+| T13 | MV-006.05|Competing edits yield one 409 |
+| T14 | MV-008.03|429, 503 and interruption leave no orphan or duplicate |
+| T15 | MV-011.04|DST, ISO week 53 and leap dates handled once and correctly |
+| T16 | MV-020.01|Bad hash and ZIP traversal leave no partial import |
+| T17 | MV-012.04|Restore into empty instance matches DB and media |
+| T18 | MV-006.06|Trash hidden from search and restorable, repeat at MV-011.02 |
+| T19 | MV-017.02|Logout warns and isolates pending work |
+| T20 | MV-019.01|Push refusal preserves in-app delivery |
+| T21 | MV-026.01|Shared summary includes readable entries only |
+| T22 | MV-008.01|Full disk yields clear error and consistent DB |

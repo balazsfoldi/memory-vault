@@ -1,0 +1,45 @@
+# Implementation progress
+
+2027-01-01 · First installable preview authorized. See the latest evidence below.
+
+| Task | Status | Evidence |
+|---|---|---|
+| INIT-001 Structure | DONE | Workspace roots and dependency-free configuration |
+| INIT-002 Documentation | DONE | README navigation and contribution workflow |
+| INIT-003 Architecture | DONE | Design and ADR-0001 through ADR-0012 |
+| INIT-004 Traceability | DONE | FR, NFR and scenario matrix |
+| INIT-005 Backlog | DONE | Ordered [tasks](DEVELOPMENT_PLAN.md) |
+| INIT-006 Agents | DONE | Root instructions and six scopes |
+| INIT-007 Skills | DONE | Thirteen repository SKILL.md files |
+| INIT-008 Standards | DONE | Conventions, security and testing strategy |
+| INIT-009 Validation | DONE | Hash, exclusions, links, IDs, dependency order and file checks passed |
+
+All 75 MV child tasks default to PLANNED until recorded below.
+
+## Update protocol
+
+Add a dated entry for each task transition with ID, status, acceptance evidence, commands and results, remaining risks and next action. Preserve prior evidence. Use PLANNED, READY (approved with dependencies verified), IN_PROGRESS, BLOCKED, IN_REVIEW, DONE or DEFERRED. Only use DONE after all applicable acceptance checks pass. Link unresolved decisions to [the register](OPEN_QUESTIONS.md).
+
+## Initialization verification
+
+2027-01-01 · Compared the original and renamed specification SHA-256, checked git check-ignore and git diff --check, parsed JSON, checked workspace globs, resolved Markdown links and counted six markers, seven instruction files and twelve ADRs. Verified 75 unique tasks with earlier prerequisites and 14 FR, 9 NFR and 22 scenario mappings. Checked the 13 skill names, simple frontmatter, paths and workflow structure directly with Python. The bundled quick_validate.py requires unavailable PyYAML. Skill invocation behavior remains untested. No packages installed.
+
+## 2027-01-01 · Installable preview 0.1.0
+
+| Tasks | Status | Verification and remaining work |
+|---|---|---|
+| MV-001.01 | DONE | Node 24.22.1 and pnpm 11.25.0, Docker frozen installation and workspace build |
+| MV-001.02–03 | IN_REVIEW | Local lint, typecheck, build and production audit passed. GitHub CI and deliberate negative fixtures unverified |
+| MV-002.01–02 | IN_PROGRESS | Compose API and proxy run on loopback. No worker until jobs exist. Trusted phone HTTPS still requires a host |
+| MV-003.01, MV-004.01 | DONE | pnpm test verifies WAL, FK, FTS, reopen and concurrent owner creation. Isolated CLI tested interactively |
+| MV-003.02, MV-004.02–03 | IN_REVIEW | Synthetic fixture, rotated sessions, CSRF denial and CLI recovery tested. In-session password change and independent session management remain |
+| MV-005.01 | DONE | One archive after database reopen in API test |
+| MV-005.02–03, MV-006.01–02, MV-006.04 | IN_REVIEW | Owner-only OPEN schema, unknown collection, blank and future entry checks and persistent read verified. Extend fault injection and large cursor tests |
+| MV-006.03 | DONE | T09 confirms identical receipt and one stored record, changed payload returns 409 |
+| MV-007.01–03, MV-010.01 | IN_REVIEW | Chromium 360 px login, jar creation, capture, reload, detail, logout, shell-only offline reload and cache checks passed. Chromium reported no installability errors. Physical installation, keyboard and theme audit pending |
+
+Use [installation instructions](runbooks/INSTALL.md). Test on trusted HTTPS before phone signoff. No F1 release claim. Next prioritize recovery testing before real data.
+
+## Raspberry Pi preview · 2027-01-01
+
+MV-002.02 and MV-010.01 remain IN_REVIEW. [Pi deployment](runbooks/PI.md) provides an ARM64 Compose override, private-address HTTPS, interactive bootstrap and pre-update SQLite copy. Both linux/arm64 images built and started under Docker Desktop emulation. The HTTPS shell, manifest and liveness endpoint returned 200 with a verified test CA. A stopped test volume copy opened with user_version 1 and integrity_check ok. This was an empty test database. Physical Pi, SSH transfer, populated disaster recovery, phone trust and VPN routing remain unverified.
