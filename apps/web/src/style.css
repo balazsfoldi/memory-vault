@@ -394,3 +394,17 @@ dialog form p {
     transition: none;
   }
 }
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-top: 24px;
+}
+.filters label {
+  flex: 1 1 140px;
+}
+.grid h3 {
+  grid-column: 1/-1;
+  margin-bottom: 0;
+}

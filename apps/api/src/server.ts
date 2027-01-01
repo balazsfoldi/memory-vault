@@ -192,6 +192,73 @@ export async function server(
             .all(actor.id, before ?? null, before ?? null, actor.id);
         },
       );
+      for (const route of ["/timeline", "/search"]) {
+        api.get<{
+          Querystring: {
+            q?: string;
+            before?: string;
+            collection?: string;
+            from?: string;
+            to?: string;
+          };
+        }>(
+          route,
+          {
+            schema: {
+              querystring: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  q: { type: "string", maxLength: 120 },
+                  collection: { type: "string", format: "uuid" },
+                  from: { type: "string", format: "date" },
+                  to: { type: "string", format: "date" },
+                  before: { type: "string", maxLength: 60 },
+                },
+              },
+            },
+          },
+          async ({ actor, query }) => {
+            const [day, id] = (query.before || "9999-12-31:z").split(":");
+            if (!day || !id) return fail(400);
+            const words = query.q?.match(/[\p{L}\p{N}]+/gu);
+            if (query.q && !words) return { items: [], next: null };
+            const args = [
+              actor.id,
+              day,
+              id,
+              query.from || "0000",
+              query.to || "9999-12-31",
+            ];
+            let where =
+              "c.owner=? and c.lock_mode='OPEN' and m.deleted is null and (m.eventDate,m.id)<(?,?) and m.eventDate between ? and ?";
+            if (query.collection) {
+              where += " and m.collection=?";
+              args.push(query.collection);
+            }
+            if (words) {
+              where +=
+                " and m.rowid in (select rowid from memories_fts where memories_fts match ?)";
+              args.push(words.map((w) => '"' + w + '"*').join(" AND "));
+            }
+            const rows = db
+              .prepare(
+                "select m.id,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join collections c on c.id=m.collection where " +
+                  where +
+                  " order by m.eventDate desc,m.id desc limit 31",
+              )
+              .all(...args);
+            const last = rows[29];
+            return {
+              items: rows.slice(0, 30),
+              next:
+                rows.length > 30 && last
+                  ? last.eventDate + ":" + last.id
+                  : null,
+            };
+          },
+        );
+      }
       type Path = { Params: { id: string } };
       api.get<Path>(
         "/collections/:id",

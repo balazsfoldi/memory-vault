@@ -46,3 +46,4 @@ MV-002.02 and MV-010.01 remain IN_REVIEW. [Pi deployment](runbooks/PI.md) provid
 
 MV-012.03–04 IN_REVIEW · pnpm test and typecheck pass with isolated encrypted SQLite restore and wrong-key refusal. Pi schedule and off-host drill pending.
 MV-006.05–06 IN_REVIEW · Migration 002 adds versions and recoverable trash. Concurrent edit, FTS exclusion and restore passed with lint, build and Chromium. Permanent purge pending retention decision. Back up before upgrade and restore compatible snapshot for downgrade.
+MV-011.01–02 IN_REVIEW · Cross-collection timeline, date filters and Hungarian prefix search pass API tests including T18. Lint, build and mobile capture passed. Seal regression pending.

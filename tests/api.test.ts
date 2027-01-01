@@ -88,6 +88,8 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   const detail = await get("/memories/" + draft.id);
   assert.equal(detail.json().body, draft.body);
   assert.equal(detail.headers["cache-control"], "no-store");
+  assert.equal((await get("/search?q=arviz")).json().items.length, 1);
+  assert.equal((await get("/timeline?from=2021-01-01")).json().items.length, 0);
   const again = open(path);
   assert.equal(
     again.db.prepare("select id from collections where type='ARCHIVE'").all()
@@ -127,6 +129,7 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     200,
   );
   assert.equal((await get(url)).json().items.length, 0);
+  assert.equal((await get("/search?q=edited")).json().items.length, 0);
   assert.equal((await get("/trash")).json().length, 1);
   assert.equal(
     store.db

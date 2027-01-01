@@ -39,7 +39,7 @@ export const memory = T.Object({
 });
 export type Entry = Static<typeof entry>;
 export type Collection = Static<typeof collection>;
-export type Memory = Static<typeof memory>;
+export type Memory = Static<typeof memory> & { source?: string };
 export const today = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest" }).format(
     new Date(),

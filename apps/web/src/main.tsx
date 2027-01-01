@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import {
   today,
@@ -36,6 +37,18 @@ function App() {
   const [view, setView] = useState<
     "jar" | "memory" | "detail" | "trash" | "install"
   >("jar");
+  const [filter, setFilter] = useState<string>();
+  async function browse(filter: string, more = false) {
+    const result = await api<Page>(
+      (filter.includes("q=") ? "/search?" : "/timeline?") +
+        filter +
+        (more && page.next ? "&before=" + encodeURIComponent(page.next) : ""),
+    );
+    setFilter(filter);
+    setPage(
+      more ? { ...result, items: [...page.items, ...result.items] } : result,
+    );
+  }
   const [trash, setTrash] = useState<Memory[]>([]);
   const [detail, setDetail] = useState<Memory>();
   const [notice, setNotice] = useState("");
@@ -117,6 +130,7 @@ function App() {
     setPage(
       more ? { ...result, items: [...page.items, ...result.items] } : result,
     );
+    setFilter(undefined);
     setActive(id);
   }
   async function load(id?: string) {
@@ -342,37 +356,114 @@ function App() {
                 {art}
               </section>
               <div role="status">{notice}</div>
+              <form
+                className="filters"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = new URLSearchParams();
+                  new FormData(e.currentTarget).forEach((v, k) => {
+                    if (String(v).trim()) q.set(k, String(v).trim());
+                  });
+                  void run(() => browse(q.toString()));
+                }}
+              >
+                <label>
+                  Keresés
+                  <input
+                    type="search"
+                    name="q"
+                    maxLength={120}
+                    placeholder="Minden emlék"
+                  />
+                </label>
+                <label>
+                  Ettől
+                  <input name="from" type="date" />
+                </label>
+                <label>
+                  Eddig
+                  <input name="to" type="date" />
+                </label>
+                <label>
+                  Hol?
+                  <select name="collection">
+                    <option value="">Mindenhol</option>
+                    <option value={active}>Itt</option>
+                  </select>
+                </label>
+                <button disabled={disabled}>Idővonal és keresés</button>
+                {filter !== undefined && (
+                  <button
+                    type="reset"
+                    disabled={disabled}
+                    onClick={() => run(() => select(active))}
+                  >
+                    Vissza
+                  </button>
+                )}
+              </form>
               <div className="heading">
                 <h2>
-                  Emlékek <small>{current.total}</small>
+                  {filter === undefined ? (
+                    <>
+                      Emlékek <small>{current.total}</small>
+                    </>
+                  ) : filter ? (
+                    "Találatok"
+                  ) : (
+                    "Idővonal"
+                  )}
                 </h2>
                 {busy && "Betöltés…"}
               </div>
               {page.items.length === 0 ? (
                 <p className="empty">
-                  Itt még nincsenek emlékek. Mi okozott ma örömet?
+                  {filter
+                    ? "Nincs találat."
+                    : "Itt még nincsenek emlékek. Mi okozott ma örömet?"}
                 </p>
               ) : (
                 <div className="grid">
-                  {page.items.map((m) => (
-                    <button
-                      key={m.id}
-                      disabled={busy}
-                      onClick={() => {
-                        setDetail(m);
-                        show("detail");
-                      }}
-                    >
-                      <time>{date(m.eventDate)}</time>
-                      <span>{m.body}</span>
-                    </button>
+                  {page.items.map((m, i) => (
+                    <Fragment key={m.id}>
+                      {filter !== undefined &&
+                        m.eventDate.slice(0, 7) !==
+                          page.items[i - 1]?.eventDate.slice(0, 7) && (
+                          <h3>
+                            {new Date(
+                              m.eventDate + "T12:00:00",
+                            ).toLocaleDateString("hu-HU", {
+                              year: "numeric",
+                              month: "long",
+                            })}
+                          </h3>
+                        )}
+                      <button
+                        key={m.id}
+                        disabled={busy}
+                        onClick={() => {
+                          setDetail(m);
+                          show("detail");
+                        }}
+                      >
+                        <time>{date(m.eventDate)}</time>
+                        {m.source && <small>{m.source}</small>}
+                        <span>{m.body}</span>
+                      </button>
+                    </Fragment>
                   ))}
                 </div>
               )}
               {page.next && (
                 <button
                   disabled={disabled}
-                  onClick={() => run(() => select(active, true))}
+                  onClick={() =>
+                    run(() =>
+                      filter !== undefined
+                        ? browse(filter, true)
+                        : select(active, true),
+                    )
+                  }
                 >
                   További emlékek
                 </button>
