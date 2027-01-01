@@ -31,7 +31,9 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await page.getByRole("button", { name: "Lomtár", exact: true }).click();
   await button("Visszaállítás").click();
   await expect(page.getByText("A lomtár üres.")).toBeVisible();
+  await expect(button("Bezárás")).toBeEnabled();
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByPlaceholder("Minden emlék").fill("setaltunk");
   await button("Idővonal és keresés").click();
   await expect(button("Sétáltunk")).toBeVisible();
