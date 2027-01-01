@@ -19,7 +19,25 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await page.reload();
   await button("Ma kisütött").click();
   await expect(page.getByRole("dialog")).toContainText("Ma kisütött");
+  await page.getByLabel("Emlék szövege").fill("Sétáltunk az erdőben");
+  await button("Módosítás mentése").click();
+  await button("Sétáltunk").click();
+  page.once("dialog", (d) => d.accept());
+  await button("Lomtárba helyezés").click();
+  await page.getByRole("button", { name: "Lomtár", exact: true }).click();
+  await button("Visszaállítás").click();
+  await expect(page.getByText("A lomtár üres.")).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Minden emlék").fill("setaltunk");
+  await button("Idővonal és keresés").click();
+  await expect(button("Sétáltunk")).toBeVisible();
+  await button("Vissza").click();
+  await page.getByText("Adatkezelés", { exact: true }).click();
+  await page.getByLabel("Felbontás ideje").fill("2099-01-01T10:00");
+  page.once("dialog", (d) => d.accept());
+  await button("Üveg lezárása").click();
+  await expect(page.getByText("Lezárt üveg", { exact: true })).toBeVisible();
+  await expect(button("Sétáltunk")).toHaveCount(0);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(360);

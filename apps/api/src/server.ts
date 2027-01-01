@@ -501,7 +501,7 @@ export async function server(
               } else {
                 db.prepare(
                   "update memories set deleted=?,version=version+1 where id=?",
-                ).run(restore ? null : Date.now(), params.id);
+                ).run(restore ? null : store.clock(), params.id);
                 db.prepare("insert into audit values(?,?,'ok')").run(
                   restore ? "restore" : "delete",
                   Date.now(),
