@@ -57,3 +57,7 @@ MV-013 IN_REVIEW · 1.0.0-rc.1 mobile capture with PNG, edit, restore, search, Z
 MV-013.01 IN_REVIEW · Chromium, Firefox and WebKit mobile flows passed after waiting for the restore action to finish before dismissing trash. GitHub Actions passed for 2ec4c0c. No physical phone installation verified.
 MV-005.06, MV-006.08–09, MV-008.04 IN_REVIEW · Migration 008 adds cover references and collection properties. Per-collection suggestions, GPS consent and copying were added. API tests verify hidden covers, denied sealed copies and an independent copy surviving source purge. Lint, typecheck, build and Chromium passed.
 MV-008.01, MV-006.10 · Simulated zero free bytes returns 507 with no media rows. Low-space warning and additional HTTPS music entries included. Local checks and Chromium passed.
+
+## 1.0.0 source package
+
+Local lint, type checking, production build, four Node tests and mobile Chromium, Firefox and WebKit scenarios passed. Python verified the exported media and all manifest hashes. Production dependency audit returned no known vulnerabilities. Logout clears pending uploads, filters, drafts and trash from component state. Docker now caches installation separately from source builds. Physical acceptance and operational checks remain open in RELEASE.md.

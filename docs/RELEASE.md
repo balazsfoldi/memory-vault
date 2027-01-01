@@ -1,13 +1,14 @@
-# Memory Vault 1.0.0-rc.1
+# Memory Vault 1.0.0
 
 ## Upgrade
 
-Keep the previous source and protect a separate copy of the complete data directory, configuration and Caddy volumes before migration. Use the [Pi procedure](runbooks/PI.md) with the existing Compose project. Migrations 002–007 run in order under one SQLite write transaction. They add trash, rebuild the search index, add timed access, media metadata, reminders and collection lifecycle fields. Existing entries stay open. Allow free space for the index rebuild, originals, thumbnails and backup staging.
+Keep the previous source and protect a separate copy of the complete data directory, configuration and Caddy volumes before migration. Use the [Pi procedure](runbooks/PI.md) with the existing Compose project. Migrations 002–008 run in order under one SQLite write transaction. They add trash, rebuild the search index, add timed access, media metadata, reminders and collection lifecycle and cover fields. Existing entries stay open. Allow free space for the index rebuild, originals, thumbnails and backup staging.
 
 On failure, stop writes. Restore the complete compatible pre-upgrade data directory to a separate volume. Verify integrity, login and sample entries before changing routing. Never point an older API at an upgraded schema. See [encrypted backup](runbooks/BACKUP.md).
 
 ## Behavior to verify
 
+- Set a cover, copy an entry with photos, and verify that sealing hides the cover and blocks catalog access. Check the low-space warning at 80% usage.
 - Save text and photos, reload, edit, search, trash and restore. Both jars and entries expire from trash after 30 days. Cleanup runs on API startup and hourly. A restored instance invalidates existing sessions.
 - A new or populated jar can hide previously readable content until the server clock reaches the selected instant. Existing copies cannot be recalled. The host administrator can read the database. Test the direct photo URL and ZIP before and after the boundary.
 - The ZIP uses UTF-8 JSON. manifest.json maps relative paths to SHA-256 hashes. Join memories.json collection to collections.json id. Each meta.mediaIds entry matches the basename in media/. Date-only eventDate stays local. The ZIP excludes locked and trashed rows. Original downloads may include location metadata.
@@ -15,4 +16,4 @@ On failure, stop writes. Restore the complete compatible pre-upgrade data direct
 
 ## Remaining release gates
 
-Verify installation and restart on physical phones, target Pi performance, disk-full behavior and encrypted off-host restoration with an independent key copy. Validate the retention schedule and notifications with the operator. Run cross-browser accessibility and image security checks. The current implementation uses API cleanup and in-app reminder evaluation instead of a separate worker. ZIP generation is synchronous per request. Photo staging uses individual binary requests. Complete the missing collection cover, copy operation, shared catalogs and metadata controls before final sign-off.
+Verify installation and restart on physical phones, target Pi performance, disk-full behavior and encrypted off-host restoration with an independent key copy. Validate the retention schedule and notifications with the operator. Run cross-browser accessibility and image security checks. The current implementation uses API cleanup and in-app reminder evaluation instead of a separate worker. ZIP generation is synchronous per request. Photo staging uses individual binary requests.
