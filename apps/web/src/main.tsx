@@ -33,9 +33,10 @@ function App() {
   const [jars, setJars] = useState<Collection[]>([]);
   const [active, setActive] = useState("");
   const [page, setPage] = useState<Page>({ items: [], next: null });
-  const [view, setView] = useState<"jar" | "memory" | "detail" | "install">(
-    "jar",
-  );
+  const [view, setView] = useState<
+    "jar" | "memory" | "detail" | "trash" | "install"
+  >("jar");
+  const [trash, setTrash] = useState<Memory[]>([]);
   const [detail, setDetail] = useState<Memory>();
   const [notice, setNotice] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -43,6 +44,7 @@ function App() {
   const current = jars.find((c) => c.id === active);
   function clear() {
     setUser(undefined);
+    setTrash([]);
     setJars([]);
     setPage({ items: [], next: null });
     setActive("");
@@ -54,12 +56,13 @@ function App() {
     path: string,
     data?: unknown,
     key?: string,
+    method = "POST",
   ): Promise<T> {
     const res = await fetch("/api/v1" + path, {
       cache: "no-store",
       ...(data
         ? {
-            method: "POST",
+            method,
             headers: {
               "content-type": "application/json",
               "x-csrf-token": user?.csrf || "",
@@ -302,6 +305,17 @@ function App() {
                 ))}
               </select>
             </label>
+            <button
+              disabled={disabled}
+              onClick={() =>
+                run(async () => {
+                  setTrash(await api<Memory[]>("/trash"));
+                  show("trash");
+                })
+              }
+            >
+              Lomtár
+            </button>
             <button disabled={disabled} onClick={() => show("jar")}>
               ＋ Új üveg
             </button>
@@ -391,6 +405,7 @@ function App() {
                 jar: "Új boldogságüveg",
                 memory: "Új emlék",
                 detail: "Emlék",
+                trash: "Lomtár",
                 install: "Telepítés",
               }[view]
             }
@@ -410,10 +425,96 @@ function App() {
             az Alkalmazás telepítése vagy Hozzáadás a kezdőképernyőhöz pontot.
             Telefonon biztonságos HTTPS-kapcsolat szükséges.
           </p>
+        ) : view === "trash" ? (
+          <>
+            {alert}
+            {!trash.length && <p>A lomtár üres.</p>}
+            {trash.map((m) => (
+              <article key={m.id}>
+                <p>{m.body}</p>
+                <button
+                  disabled={disabled}
+                  onClick={() =>
+                    run(async () => {
+                      await api("/memories/" + m.id + "/restore", {
+                        version: m.version,
+                      });
+                      setTrash(trash.filter((x) => x.id !== m.id));
+                      await load(active);
+                    })
+                  }
+                >
+                  Visszaállítás
+                </button>
+              </article>
+            ))}
+          </>
         ) : view === "detail" && detail ? (
           <>
-            <time>{date(detail.eventDate)}</time>
-            <p className="text">{detail.body}</p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                void run(async () => {
+                  await api(
+                    "/memories/" + detail.id,
+                    {
+                      version: detail.version,
+                      body: f.get("body"),
+                      eventDate: f.get("eventDate"),
+                    },
+                    undefined,
+                    "PATCH",
+                  );
+                  dialog.current?.close();
+                  await load(active);
+                });
+              }}
+            >
+              <label>
+                Emlék szövege
+                <textarea
+                  name="body"
+                  defaultValue={detail.body}
+                  required
+                  rows={6}
+                  maxLength={20000}
+                />
+              </label>
+              <label>
+                Dátum
+                <input
+                  type="date"
+                  name="eventDate"
+                  defaultValue={detail.eventDate}
+                  max={today()}
+                  required
+                />
+              </label>
+              {alert}
+              <button disabled={disabled} className="primary">
+                Módosítás mentése
+              </button>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  if (confirm("Lomtárba helyezed az emléket?"))
+                    void run(async () => {
+                      await api(
+                        "/memories/" + detail.id,
+                        { version: detail.version },
+                        undefined,
+                        "DELETE",
+                      );
+                      dialog.current?.close();
+                      await load(active);
+                    });
+                }}
+              >
+                Lomtárba helyezés
+              </button>
+            </form>
           </>
         ) : (
           <form key={view} onSubmit={submit}>

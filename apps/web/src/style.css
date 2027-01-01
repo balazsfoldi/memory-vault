@@ -203,6 +203,7 @@ summary {
   padding-bottom: 64px;
 }
 nav {
+  flex-wrap: wrap;
   margin: 23px 0;
   align-items: end;
 }

@@ -32,7 +32,11 @@ export const receipt = T.Object({
   version: T.Integer(),
   status: T.String(),
 });
-export const memory = T.Intersect([entry, T.Object({ createdAt: T.String() })]);
+export const memory = T.Object({
+  ...entry.properties,
+  createdAt: T.String(),
+  version: T.Integer(),
+});
 export type Entry = Static<typeof entry>;
 export type Collection = Static<typeof collection>;
 export type Memory = Static<typeof memory>;

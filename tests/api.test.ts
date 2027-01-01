@@ -103,6 +103,45 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     1,
   );
   again.db.close();
+  const endpoint = prefix + "/memories/" + draft.id;
+  const edit = () =>
+    app.inject({
+      method: "PATCH",
+      url: endpoint,
+      headers,
+      payload: { version: 1, body: "edited", eventDate: draft.eventDate },
+    });
+  assert.deepEqual(
+    (await Promise.all([edit(), edit()])).map((r) => r.statusCode).sort(),
+    [200, 409],
+  );
+  assert.equal(
+    (
+      await app.inject({
+        method: "DELETE",
+        url: endpoint,
+        headers,
+        payload: { version: 2 },
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal((await get(url)).json().items.length, 0);
+  assert.equal((await get("/trash")).json().length, 1);
+  assert.equal(
+    store.db
+      .prepare(
+        "select rowid from memories_fts where memories_fts match 'edited'",
+      )
+      .all().length,
+    0,
+  );
+  assert.equal(
+    (await post("/memories/" + draft.id + "/restore", { version: 3 }))
+      .statusCode,
+    200,
+  );
+  assert.equal((await get(url)).json().items[0].body, "edited");
   const rotated = await post("/auth/login", { email, password });
   assert.equal(rotated.statusCode, 200);
   assert.equal((await get(url)).statusCode, 401);

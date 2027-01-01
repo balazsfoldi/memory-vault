@@ -187,7 +187,7 @@ export async function server(
             return fail(400);
           return db
             .prepare(
-              "select id,title,type,(select count(*) from memories m where m.collection=c.id) total from collections c where owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
+              "select id,title,type,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
             )
             .all(actor.id, before ?? null, before ?? null, actor.id);
         },
@@ -213,7 +213,7 @@ export async function server(
           if (!date || !id) return fail(400);
           const rows = db
             .prepare(
-              "select id,body,eventDate,createdAt from memories where collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+              "select id,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
             )
             .all(params.id, date, id);
           const last = rows[29];
@@ -230,12 +230,76 @@ export async function server(
         async ({ actor, params }) => {
           const row = db
             .prepare(
-              "select m.id,m.body,m.eventDate,m.createdAt from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.id=?",
+              "select m.id,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
             )
             .get(actor.id, params.id);
           return row || fail(404);
         },
       );
+      api.get("/trash", async ({ actor }) =>
+        db
+          .prepare(
+            "select m.id,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
+          )
+          .all(actor.id),
+      );
+      for (const method of ["PATCH", "DELETE", "POST"] as const) {
+        const edit = method === "PATCH",
+          restore = method === "POST";
+        api.route<
+          Path & { Body: { version: number; body: string; eventDate: string } }
+        >({
+          method,
+          url: "/memories/:id" + (restore ? "/restore" : ""),
+          schema: {
+            params,
+            body: {
+              type: "object",
+              additionalProperties: false,
+              required: edit ? ["version", "body", "eventDate"] : ["version"],
+              properties: {
+                version: { type: "integer", minimum: 1 },
+                ...(edit
+                  ? {
+                      body: entry.properties.body,
+                      eventDate: entry.properties.eventDate,
+                    }
+                  : {}),
+              },
+            },
+          },
+          handler: async ({ params, actor, body }) =>
+            atomic(() => {
+              const row = db
+                .prepare(
+                  "select collection,version,deleted from memories where id=? and author=?",
+                )
+                .get(params.id, actor.id);
+              if (!row || !allowed(actor.id, String(row.collection)))
+                return fail(404);
+              if (
+                row.version !== body.version ||
+                restore !== (row.deleted !== null)
+              )
+                return fail(409);
+              if (edit) {
+                if (body.eventDate > today()) return fail(422);
+                db.prepare(
+                  "update memories set body=?,eventDate=?,version=version+1 where id=?",
+                ).run(body.body, body.eventDate, params.id);
+              } else {
+                db.prepare(
+                  "update memories set deleted=?,version=version+1 where id=?",
+                ).run(restore ? null : Date.now(), params.id);
+                db.prepare("insert into audit values(?,?,'ok')").run(
+                  restore ? "restore" : "delete",
+                  Date.now(),
+                );
+              }
+              return { version: body.version + 1 };
+            }),
+        });
+      }
       api.post<Path & { Body: Entry }>(
         "/collections/:id/memories",
         { schema: { params, body: entry, response: { 201: receipt } } },
@@ -261,7 +325,9 @@ export async function server(
             if (!prior) {
               if (db.prepare("select id from memories where id=?").get(body.id))
                 return fail(409);
-              db.prepare("insert into memories values(?,?,?,?,?,?,?)").run(
+              db.prepare(
+                "insert into memories(id,collection,author,body,eventDate,createdAt,idem) values(?,?,?,?,?,?,?)",
+              ).run(
                 body.id,
                 params.id,
                 actor.id,
