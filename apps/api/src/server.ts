@@ -16,6 +16,14 @@ import {
   today,
   type Entry,
 } from "@vault/contracts";
+function project(row: Record<string, unknown>) {
+  return { ...row, meta: JSON.parse(String(row.meta)) };
+}
+function validateEntry(body: Pick<Entry, "meta" | "body">) {
+  if (!body.body.trim() && !body.meta?.title?.trim()) fail(400);
+  if ((body.meta?.lat === undefined) !== (body.meta?.lon === undefined))
+    fail(400);
+}
 type Login = { email: string; password: string };
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const fail = (statusCode: number) => {
@@ -243,14 +251,14 @@ export async function server(
             }
             const rows = db
               .prepare(
-                "select m.id,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join collections c on c.id=m.collection where " +
+                "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join collections c on c.id=m.collection where " +
                   where +
                   " order by m.eventDate desc,m.id desc limit 31",
               )
               .all(...args);
             const last = rows[29];
             return {
-              items: rows.slice(0, 30),
+              items: rows.slice(0, 30).map(project),
               next:
                 rows.length > 30 && last
                   ? last.eventDate + ":" + last.id
@@ -280,12 +288,12 @@ export async function server(
           if (!date || !id) return fail(400);
           const rows = db
             .prepare(
-              "select id,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+              "select id,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
             )
             .all(params.id, date, id);
           const last = rows[29];
           return {
-            items: rows.slice(0, 30),
+            items: rows.slice(0, 30).map(project),
             next:
               rows.length > 30 && last ? last.eventDate + ":" + last.id : null,
           };
@@ -297,24 +305,30 @@ export async function server(
         async ({ actor, params }) => {
           const row = db
             .prepare(
-              "select m.id,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
+              "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
             )
             .get(actor.id, params.id);
-          return row || fail(404);
+          return row ? project(row) : fail(404);
         },
       );
       api.get("/trash", async ({ actor }) =>
         db
           .prepare(
-            "select m.id,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
+            "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
           )
-          .all(actor.id),
+          .all(actor.id)
+          .map(project),
       );
       for (const method of ["PATCH", "DELETE", "POST"] as const) {
         const edit = method === "PATCH",
           restore = method === "POST";
         api.route<
-          Path & { Body: { version: number; body: string; eventDate: string } }
+          Path & {
+            Body: { version: number } & Pick<
+              Entry,
+              "body" | "eventDate" | "meta"
+            >;
+          }
         >({
           method,
           url: "/memories/:id" + (restore ? "/restore" : ""),
@@ -329,6 +343,7 @@ export async function server(
                 ...(edit
                   ? {
                       body: entry.properties.body,
+                      meta: entry.properties.meta,
                       eventDate: entry.properties.eventDate,
                     }
                   : {}),
@@ -350,10 +365,16 @@ export async function server(
               )
                 return fail(409);
               if (edit) {
+                validateEntry(body);
                 if (body.eventDate > today()) return fail(422);
                 db.prepare(
-                  "update memories set body=?,eventDate=?,version=version+1 where id=?",
-                ).run(body.body, body.eventDate, params.id);
+                  "update memories set body=?,meta=coalesce(?,meta),eventDate=?,version=version+1 where id=?",
+                ).run(
+                  body.body,
+                  body.meta ? JSON.stringify(body.meta) : null,
+                  body.eventDate,
+                  params.id,
+                );
               } else {
                 db.prepare(
                   "update memories set deleted=?,version=version+1 where id=?",
@@ -376,6 +397,7 @@ export async function server(
             return fail(400);
           const result = atomic(() => {
             if (!allowed(actor.id, params.id)) return fail(404);
+            validateEntry(body);
             if (body.eventDate > today()) return fail(422);
             const prior = db
               .prepare("select * from memories where author=? and idem=?")
@@ -384,6 +406,7 @@ export async function server(
               prior &&
               (prior.collection !== params.id ||
                 prior.body !== body.body ||
+                prior.meta !== JSON.stringify(body.meta || {}) ||
                 prior.id !== body.id ||
                 prior.eventDate !== body.eventDate)
             )
@@ -393,7 +416,7 @@ export async function server(
               if (db.prepare("select id from memories where id=?").get(body.id))
                 return fail(409);
               db.prepare(
-                "insert into memories(id,collection,author,body,eventDate,createdAt,idem) values(?,?,?,?,?,?,?)",
+                "insert into memories(id,collection,author,body,eventDate,createdAt,idem,meta) values(?,?,?,?,?,?,?,?)",
               ).run(
                 body.id,
                 params.id,
@@ -402,6 +425,7 @@ export async function server(
                 body.eventDate,
                 createdAt,
                 key,
+                JSON.stringify(body.meta || {}),
               );
             }
             return { id: body.id, createdAt, status: "saved", version: 1 };

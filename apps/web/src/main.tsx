@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fields, metadata } from "./Fields.tsx";
 import { Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -193,12 +194,14 @@ function App() {
       } else if (view === "memory") {
         const body = value("body"),
           eventDate = value("eventDate");
-        if (!body) throw Error("Írj néhány szót az emlékről.");
+        const meta = metadata(form);
+        if (!body && !meta.title) throw Error("Írj néhány szót az emlékről.");
         if (
           pending.current?.body !== body ||
+          JSON.stringify(pending.current.meta) !== JSON.stringify(meta) ||
           pending.current.eventDate !== eventDate
         )
-          pending.current = { body, eventDate, id: crypto.randomUUID() };
+          pending.current = { body, meta, eventDate, id: crypto.randomUUID() };
         const draft = pending.current;
         await api("/collections/" + active + "/memories", draft, draft.id);
         pending.current = undefined;
@@ -448,7 +451,11 @@ function App() {
                       >
                         <time>{date(m.eventDate)}</time>
                         {m.source && <small>{m.source}</small>}
-                        <span>{m.body}</span>
+                        <span>
+                          <strong>{m.meta?.title}</strong>
+                          {m.meta?.title && <br />}
+                          {m.body}
+                        </span>
                       </button>
                     </Fragment>
                   ))}
@@ -552,6 +559,7 @@ function App() {
                     {
                       version: detail.version,
                       body: f.get("body"),
+                      meta: metadata(f),
                       eventDate: f.get("eventDate"),
                     },
                     undefined,
@@ -562,12 +570,12 @@ function App() {
                 });
               }}
             >
+              <Fields meta={detail.meta} />
               <label>
                 Emlék szövege
                 <textarea
                   name="body"
                   defaultValue={detail.body}
-                  required
                   rows={6}
                   maxLength={20000}
                 />
@@ -622,13 +630,13 @@ function App() {
             ) : (
               <>
                 <p>{current?.title}</p>
+                <Fields />
                 <label>
                   Mi történt?
                   <textarea
                     rows={6}
                     name="body"
                     maxLength={20000}
-                    required
                     placeholder="Egy pillanat, amit szeretnék megőrizni…"
                   />
                 </label>

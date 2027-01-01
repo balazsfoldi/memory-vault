@@ -68,6 +68,7 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   const draft = {
     id: randomUUID(),
     body: "Árvíztűrő",
+    meta: { title: "Tükör", tags: ["ég"] },
     eventDate: "2020-02-29",
   };
   assert.equal(
@@ -75,7 +76,10 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
       .statusCode,
     404,
   );
-  assert.equal((await post(url, { ...draft, body: " " })).statusCode, 400);
+  assert.equal(
+    (await post(url, { ...draft, meta: {}, body: " " })).statusCode,
+    400,
+  );
   assert.equal(
     (await post(url, { ...draft, eventDate: "2999-01-01" })).statusCode,
     422,
@@ -90,6 +94,15 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   assert.equal(detail.headers["cache-control"], "no-store");
   assert.equal((await get("/search?q=arviz")).json().items.length, 1);
   assert.equal((await get("/timeline?from=2021-01-01")).json().items.length, 0);
+  assert.equal(
+    (await get("/search?q=tukor")).json().items[0].meta.tags[0],
+    "ég",
+  );
+  assert.equal(
+    (await post(url, { ...draft, meta: { url: "http://example.invalid" } }))
+      .statusCode,
+    400,
+  );
   const again = open(path);
   assert.equal(
     again.db.prepare("select id from collections where type='ARCHIVE'").all()

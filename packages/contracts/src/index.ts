@@ -11,10 +11,34 @@ export const jar = T.Object(
   { title: T.String({ minLength: 1, maxLength: 80, pattern: "\\S" }) },
   { additionalProperties: false },
 );
+const field = T.Optional(T.String({ maxLength: 200 }));
+const names = T.Optional(
+  T.Array(T.String({ minLength: 1, maxLength: 100 }), {
+    maxItems: 100,
+    uniqueItems: true,
+  }),
+);
+const meta = T.Object(
+  {
+    title: T.Optional(T.String({ maxLength: 120 })),
+    people: names,
+    tags: names,
+    place: field,
+    lat: T.Optional(T.Number({ minimum: -90, maximum: 90 })),
+    lon: T.Optional(T.Number({ minimum: -180, maximum: 180 })),
+    artist: field,
+    song: field,
+    url: T.Optional(
+      T.String({ format: "uri", pattern: "^https://", maxLength: 2000 }),
+    ),
+  },
+  { additionalProperties: false },
+);
 export const entry = T.Object(
   {
     id: uuid,
-    body: T.String({ minLength: 1, maxLength: 20000, pattern: "\\S" }),
+    body: T.String({ maxLength: 20000 }),
+    meta: T.Optional(meta),
     eventDate: T.String({ format: "date" }),
   },
   { additionalProperties: false },

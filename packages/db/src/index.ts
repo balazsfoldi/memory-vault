@@ -39,7 +39,11 @@ export function open(file = process.env.DATABASE_PATH || "data/vault.sqlite") {
       db.exec(
         readFileSync(new URL("../migrations/002.sql", import.meta.url), "utf8"),
       );
-    else if (version !== 2) throw Error("Unsupported DB version");
+    if (Number(version) < 3)
+      db.exec(
+        readFileSync(new URL("../migrations/003.sql", import.meta.url), "utf8"),
+      );
+    else if (version !== 3) throw Error("Unsupported DB version");
   });
   const orm = new QueryBuilder();
   const allowed = (user: string, id: string) => {
