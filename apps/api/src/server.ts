@@ -1,0 +1,292 @@
+import Fastify from "fastify";
+import rate from "@fastify/rate-limit";
+import swagger from "@fastify/swagger";
+import serve from "@fastify/static";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { open } from "@vault/db";
+import {
+  credentials,
+  collection,
+  entry,
+  jar,
+  params,
+  receipt,
+  memory,
+  today,
+  type Entry,
+} from "@vault/contracts";
+type Login = { email: string; password: string };
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const fail = (statusCode: number) => {
+  throw Object.assign(Error(), { statusCode });
+};
+import { verify, derive } from "./auth.ts";
+export async function server(
+  store: ReturnType<typeof open>,
+  origin: string,
+  web = true,
+) {
+  const { db, atomic, allowed } = store;
+  const app = Fastify({
+    bodyLimit: 128000,
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
+  });
+  const secure = origin.startsWith("https:");
+  const cookie = (s: string) =>
+    "mv=" +
+    s +
+    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+    (s ? 43200 : 0) +
+    (secure ? "; Secure" : "");
+  const fallback = await derive(randomBytes(24).toString("hex"));
+  const prefix = "/api/v1";
+  app.addHook("onRequest", async (req, res) => {
+    res
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Referrer-Policy", "no-referrer")
+      .header(
+        "Content-Security-Policy",
+        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:",
+      );
+    if (req.url.startsWith("/api/")) res.header("cache-control", "no-store");
+    if (
+      req.method !== "GET" &&
+      req.method !== "HEAD" &&
+      req.headers.origin !== origin
+    )
+      fail(403);
+  });
+  app.setErrorHandler((err, req, res) => {
+    const status = (err as { statusCode?: number }).statusCode || 500;
+    res
+      .code(status)
+      .type("application/problem+json")
+      .send({
+        type: "about:blank",
+        title: "Request failed",
+        code: "HTTP_" + status,
+        status,
+        requestId: req.id,
+      });
+  });
+  await app.register(swagger, {
+    openapi: { info: { title: "Memory Vault", version: "0.1.0" } },
+  });
+  await app.register(rate, { global: false });
+  app.get(prefix + "/health/live", async () => ({ ok: true }));
+  app.get(prefix + "/health/ready", async (_, res) =>
+    db.prepare("select 1 from users limit 1").get()
+      ? { ok: true }
+      : res.code(503).send({ ok: false }),
+  );
+  app.post<{ Body: Login }>(
+    prefix + "/auth/login",
+    {
+      schema: { body: credentials },
+      config: { rateLimit: { max: 8, timeWindow: 60000 } },
+    },
+    async (req, res) => {
+      const user = db
+        .prepare("select id,password from users where email=?")
+        .get(req.body.email.toLowerCase());
+      const ok = await verify(
+        req.body.password,
+        String(user?.password || fallback),
+      );
+      if (!ok || !user) {
+        db.prepare("insert into audit values('login',?,'denied')").run(
+          Date.now(),
+        );
+        return fail(401);
+      }
+      const token = randomBytes(32).toString("hex");
+      atomic(() => {
+        db.prepare("delete from sessions where expires<=?").run(Date.now());
+        const previous = req.headers.cookie?.match(
+          /(?:^|; *)mv=([a-f0-9]{64})(?:;|$)/,
+        )?.[1];
+        if (previous)
+          db.prepare("delete from sessions where hash=?").run(sha(previous));
+        if (
+          !db
+            .prepare(
+              "insert into sessions select ?,id,? from users where id=? and password=?",
+            )
+            .run(
+              sha(token),
+              Date.now() + 43200000,
+              String(user.id),
+              String(user.password),
+            ).changes
+        )
+          fail(401);
+        db.prepare("insert into audit values('login',?,'ok')").run(Date.now());
+      });
+      res.header("set-cookie", cookie(token));
+      return { csrf: sha("csrf" + token) };
+    },
+  );
+  app.register(
+    async (api) => {
+      api.addHook("preHandler", async (req) => {
+        const token =
+          req.headers.cookie?.match(/(?:^|; *)mv=([a-f0-9]{64})(?:;|$)/)?.[1] ||
+          "";
+        const row = db
+          .prepare(
+            "select user,email from sessions join users on users.id=sessions.user where hash=? and expires>?",
+          )
+          .get(sha(token), Date.now());
+        if (!row) return fail(401);
+        const csrf = sha("csrf" + token);
+        if (
+          req.method !== "GET" &&
+          req.method !== "HEAD" &&
+          req.headers["x-csrf-token"] !== csrf
+        )
+          fail(403);
+        req.actor = {
+          id: String(row.user),
+          email: String(row.email),
+          csrf,
+          hash: sha(token),
+        };
+      });
+      api.get("/auth/me", async ({ actor }) => ({
+        email: actor.email,
+        csrf: actor.csrf,
+      }));
+      api.post("/auth/logout", async ({ actor }, res) => {
+        db.prepare("delete from sessions where hash=?").run(actor.hash);
+        db.prepare("insert into audit values('logout',?,'ok')").run(Date.now());
+        res.header("set-cookie", cookie("")).code(204).send();
+      });
+      api.get("/openapi.json", async () => app.swagger());
+      api.post<{ Body: { title: string } }>(
+        "/collections",
+        { schema: { body: jar, response: { 201: collection } } },
+        async ({ actor, body }, res) => {
+          const id = randomUUID();
+          db.prepare(
+            "insert into collections(id,owner,title,type) values(?,?,?,'JAR')",
+          ).run(id, actor.id, body.title.trim());
+          return res
+            .code(201)
+            .send({ id, title: body.title.trim(), type: "JAR", total: 0 });
+        },
+      );
+      api.get<{ Querystring: { before?: string } }>(
+        "/collections",
+        async ({ actor, query }) => {
+          const before = query.before;
+          if (
+            before !== undefined &&
+            (typeof before !== "string" || before.length !== 36)
+          )
+            return fail(400);
+          return db
+            .prepare(
+              "select id,title,type,(select count(*) from memories m where m.collection=c.id) total from collections c where owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
+            )
+            .all(actor.id, before ?? null, before ?? null, actor.id);
+        },
+      );
+      type Path = { Params: { id: string } };
+      api.get<Path>(
+        "/collections/:id",
+        { schema: { params } },
+        async ({ actor, params }) => {
+          const c = allowed(actor.id, params.id);
+          return c ? { id: c.id, title: c.title, type: c.type } : fail(404);
+        },
+      );
+      api.get<Path & { Querystring: { before?: string } }>(
+        "/collections/:id/memories",
+        { schema: { params } },
+        async ({ actor, params, query }) => {
+          if (!allowed(actor.id, params.id)) return fail(404);
+          const cursor = query.before || "9999-12-31:z";
+          if (typeof cursor !== "string" || cursor.length > 60)
+            return fail(400);
+          const [date, id] = cursor.split(":");
+          if (!date || !id) return fail(400);
+          const rows = db
+            .prepare(
+              "select id,body,eventDate,createdAt from memories where collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+            )
+            .all(params.id, date, id);
+          const last = rows[29];
+          return {
+            items: rows.slice(0, 30),
+            next:
+              rows.length > 30 && last ? last.eventDate + ":" + last.id : null,
+          };
+        },
+      );
+      api.get<Path>(
+        "/memories/:id",
+        { schema: { params, response: { 200: memory } } },
+        async ({ actor, params }) => {
+          const row = db
+            .prepare(
+              "select m.id,m.body,m.eventDate,m.createdAt from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.id=?",
+            )
+            .get(actor.id, params.id);
+          return row || fail(404);
+        },
+      );
+      api.post<Path & { Body: Entry }>(
+        "/collections/:id/memories",
+        { schema: { params, body: entry, response: { 201: receipt } } },
+        async ({ actor, params, headers, body }, res) => {
+          const key = headers["idempotency-key"];
+          if (typeof key !== "string" || !key || key.length > 128)
+            return fail(400);
+          const result = atomic(() => {
+            if (!allowed(actor.id, params.id)) return fail(404);
+            if (body.eventDate > today()) return fail(422);
+            const prior = db
+              .prepare("select * from memories where author=? and idem=?")
+              .get(actor.id, key);
+            if (
+              prior &&
+              (prior.collection !== params.id ||
+                prior.body !== body.body ||
+                prior.id !== body.id ||
+                prior.eventDate !== body.eventDate)
+            )
+              return fail(409);
+            const createdAt = prior?.createdAt || new Date().toISOString();
+            if (!prior) {
+              if (db.prepare("select id from memories where id=?").get(body.id))
+                return fail(409);
+              db.prepare("insert into memories values(?,?,?,?,?,?,?)").run(
+                body.id,
+                params.id,
+                actor.id,
+                body.body,
+                body.eventDate,
+                createdAt,
+                key,
+              );
+            }
+            return { id: body.id, createdAt, status: "saved", version: 1 };
+          });
+          return res.code(201).send(result);
+        },
+      );
+    },
+    { prefix },
+  );
+  if (web)
+    await app.register(serve, {
+      root: fileURLToPath(new URL("../../web/dist/", import.meta.url)),
+    });
+  return app;
+}
+declare module "fastify" {
+  interface FastifyRequest {
+    actor: { id: string; email: string; csrf: string; hash: string };
+  }
+}
