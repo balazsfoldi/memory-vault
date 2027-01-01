@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { open } from "../packages/db/src/index.ts";
+import { owner } from "../apps/api/src/auth.ts";
+import { server } from "../apps/api/src/server.ts";
+test("Owner, permissions, replay T09, reload and recovery", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "vault-test-"));
+  const path = join(tmp, "test.sqlite");
+  const store = open(path);
+  assert.equal(
+    store.db.prepare("pragma journal_mode").get()?.journal_mode,
+    "wal",
+  );
+  assert.equal(store.db.prepare("pragma foreign_keys").get()?.foreign_keys, 1);
+  const origin = "https://test.invalid";
+  const app = await server(store, origin, false);
+  t.after(async () => {
+    await app.close();
+    store.db.close();
+    rmSync(tmp, { recursive: true, force: true });
+  });
+  const email = "owner@example.invalid",
+    password = randomUUID();
+  const outcomes = await Promise.allSettled([
+    owner(store, email, password),
+    owner(store, email, password),
+  ]);
+  assert.equal(outcomes.filter((o) => o.status === "fulfilled").length, 1);
+  const prefix = "/api/v1";
+  const login = await app.inject({
+    method: "POST",
+    url: prefix + "/auth/login",
+    headers: { origin },
+    payload: { email, password },
+  });
+  assert.equal(login.statusCode, 200);
+  const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+  assert.match(String(login.headers["set-cookie"]), /Secure/);
+  const headers = {
+    cookie,
+    origin,
+    "x-csrf-token": login.json().csrf,
+    "idempotency-key": randomUUID(),
+  };
+  const get = (url: string) => app.inject({ url: prefix + url, headers });
+  const post = (url: string, payload: object) =>
+    app.inject({ method: "POST", url: prefix + url, headers, payload });
+  assert.equal((await get("/collections")).json().length, 1);
+  assert.equal((await get("/openapi.json")).statusCode, 200);
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: prefix + "/collections",
+        headers: { cookie, origin },
+        payload: { title: "a" },
+      })
+    ).statusCode,
+    403,
+  );
+  const jar = await post("/collections", { title: "Üveg" });
+  assert.equal(jar.statusCode, 201);
+  const url = "/collections/" + jar.json().id + "/memories";
+  const draft = {
+    id: randomUUID(),
+    body: "Árvíztűrő",
+    eventDate: "2020-02-29",
+  };
+  assert.equal(
+    (await post("/collections/" + randomUUID() + "/memories", draft))
+      .statusCode,
+    404,
+  );
+  assert.equal((await post(url, { ...draft, body: " " })).statusCode, 400);
+  assert.equal(
+    (await post(url, { ...draft, eventDate: "2999-01-01" })).statusCode,
+    422,
+  );
+  const saved = await post(url, draft);
+  assert.equal(saved.statusCode, 201);
+  assert.deepEqual(saved.json(), (await post(url, draft)).json());
+  assert.equal((await post(url, { ...draft, body: "más" })).statusCode, 409);
+  assert.equal((await get(url)).json().items.length, 1);
+  const detail = await get("/memories/" + draft.id);
+  assert.equal(detail.json().body, draft.body);
+  assert.equal(detail.headers["cache-control"], "no-store");
+  const again = open(path);
+  assert.equal(
+    again.db.prepare("select id from collections where type='ARCHIVE'").all()
+      .length,
+    1,
+  );
+  assert.equal(
+    again.db
+      .prepare(
+        "select * from memories_fts where memories_fts match 'arvizturo'",
+      )
+      .all().length,
+    1,
+  );
+  again.db.close();
+  const rotated = await post("/auth/login", { email, password });
+  assert.equal(rotated.statusCode, 200);
+  assert.equal((await get(url)).statusCode, 401);
+  headers.cookie = String(rotated.headers["set-cookie"]).split(";")[0]!;
+  assert.equal((await get(url)).statusCode, 200);
+  await owner(store, email, randomUUID(), true);
+  assert.equal((await get(url)).statusCode, 401);
+});
