@@ -228,6 +228,27 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   });
   assert.equal(result.statusCode, 201);
   assert.deepEqual((await get(bytes)).rawPayload, photo);
+  assert.equal((await post("/media/" + pid + "/cover", {})).statusCode, 200);
+  const selected = async () =>
+    (await get("/collections"))
+      .json()
+      .find((j: { id: string }) => j.id === jar.json().id);
+  assert.equal((await selected()).cover, pid);
+  const target = (await post("/collections", { title: "Másolat" })).json().id;
+  const copy = () =>
+    post("/memories/" + photoId + "/copy", {
+      destination: target,
+      id: randomUUID(),
+    });
+  assert.deepEqual(
+    (await get("/collections/" + target + "/catalog")).json().tags,
+    [],
+  );
+  const copied = await copy();
+  assert.equal(copied.statusCode, 201);
+  const newPhoto = (await get("/memories/" + copied.json().id)).json().meta
+    .mediaIds[0];
+  assert.notEqual(newPhoto, pid);
   assert(
     (await get("/export.zip")).rawPayload.includes(
       Buffer.from("media/" + pid + ".png"),
@@ -238,6 +259,9 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
       .statusCode,
     200,
   );
+  assert.equal((await selected()).cover, null);
+  assert.equal((await copy()).statusCode, 404);
+  assert.equal((await get(jarPath + "/catalog")).statusCode, 404);
   assert.equal((await get(bytes)).statusCode, 404);
   assert.equal((await get("/media/" + pid + "/thumbnail")).statusCode, 404);
   assert(
@@ -264,6 +288,10 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   );
   now += 30 * 86400000;
   purge(store);
+  assert.deepEqual(
+    (await get("/media/" + newPhoto + "/content")).rawPayload,
+    photo,
+  );
   assert.equal(
     store.db.prepare("select id from media where id=?").get(pid),
     undefined,

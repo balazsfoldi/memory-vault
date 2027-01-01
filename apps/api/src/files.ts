@@ -135,7 +135,7 @@ export function files(api: FastifyInstance, store: Store) {
   api.get("/export.zip", async ({ actor }, res) => {
     const collections = db
       .prepare(
-        "select id,title,type,revealAt,endsAt from readable where owner=?",
+        "select id,title,type,revealAt,startsAt,endsAt,description,color,archived from readable where owner=?",
       )
       .all(actor.id);
     const entries = db

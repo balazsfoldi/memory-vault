@@ -410,7 +410,10 @@ function App() {
           {!dialog.current?.open && alert}
           {current ? (
             <>
-              <section className="hero">
+              <section
+                className="hero"
+                style={{ borderLeft: "6px solid " + current.color }}
+              >
                 <div>
                   <div className="eyebrow">
                     {current.type === "JAR"
@@ -422,6 +425,7 @@ function App() {
                       : "Csak neked"}
                   </div>
                   <h1>{current.title}</h1>
+                  <p>{current.description}</p>
                   {current.locked && current.revealAt ? (
                     <p>
                       Felbontás:{" "}
@@ -450,12 +454,67 @@ function App() {
                     ＋ Új emlék
                   </button>
                 </div>
-                {art}
+                {current.cover ? (
+                  <img
+                    className="art cover"
+                    src={"/api/v1/media/" + current.cover + "/thumbnail"}
+                    alt=""
+                  />
+                ) : (
+                  art
+                )}
               </section>
               <div role="status">{notice}</div>
               <Reminders api={api} id={active} />
               <details>
                 <summary>Adatkezelés</summary>
+                {!current.archived && (
+                  <form
+                    key={active}
+                    className="filters"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const f = new FormData(e.currentTarget);
+                      void run(async () => {
+                        await api(
+                          "/collections/" + active,
+                          Object.fromEntries(f),
+                          undefined,
+                          "PATCH",
+                        );
+                        await load(active);
+                        setNotice("A gyűjtemény frissült.");
+                      });
+                    }}
+                  >
+                    <label>
+                      Gyűjtemény neve
+                      <input
+                        name="title"
+                        defaultValue={current.title}
+                        required
+                        maxLength={80}
+                      />
+                    </label>
+                    <label>
+                      Leírás
+                      <input
+                        name="description"
+                        defaultValue={current.description}
+                        maxLength={1000}
+                      />
+                    </label>
+                    <label>
+                      Szín
+                      <input
+                        type="color"
+                        name="color"
+                        defaultValue={current.color}
+                      />
+                    </label>
+                    <button disabled={disabled}>Adatok mentése</button>
+                  </form>
+                )}
                 {current.type === "JAR" && (
                   <div className="actions">
                     {!current.archived ? (
@@ -851,15 +910,68 @@ function App() {
               }}
             >
               {detail.meta?.mediaIds?.map((id) => (
-                <a key={id} href={"/api/v1/media/" + id + "/content"} download>
-                  <img
-                    width="100%"
-                    src={"/api/v1/media/" + id + "/thumbnail"}
-                    alt="Eredeti fotó letöltése"
-                  />
-                </a>
+                <div key={id}>
+                  <a href={"/api/v1/media/" + id + "/content"} download>
+                    <img
+                      width="100%"
+                      src={"/api/v1/media/" + id + "/thumbnail"}
+                      alt="Eredeti fotó letöltése"
+                    />
+                  </a>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      run(async () => {
+                        await api("/media/" + id + "/cover", {});
+                        dialog.current?.close();
+                        await load(detail.collection);
+                        setNotice("Borítókép beállítva.");
+                      })
+                    }
+                  >
+                    Legyen borítókép
+                  </button>
+                </div>
               ))}
-              <Fields meta={detail.meta} />
+              <details>
+                <summary>Másolás másik gyűjteménybe</summary>
+                {jars
+                  .filter((j) => !j.closed && j.id !== detail.collection)
+                  .map((j) => (
+                    <button
+                      type="button"
+                      key={j.id}
+                      disabled={disabled}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "A mentett emlék másolása ide: " +
+                              j.title +
+                              (j.locked ? " (lezárt)" : "") +
+                              "?",
+                          )
+                        )
+                          void run(async () => {
+                            await api("/memories/" + detail.id + "/copy", {
+                              id: crypto.randomUUID(),
+                              destination: j.id,
+                            });
+                            dialog.current?.close();
+                            await load(j.id);
+                            setNotice("Másolat mentve.");
+                          });
+                      }}
+                    >
+                      {j.title}
+                    </button>
+                  ))}
+              </details>
+              <Fields
+                key={detail.id}
+                collection={detail.collection || active}
+                meta={detail.meta}
+              />
               <label>
                 Emlék szövege
                 <textarea
@@ -938,7 +1050,9 @@ function App() {
             ) : (
               <>
                 <p>{current?.title}</p>
-                <Fields />
+                {view === "memory" && dialog.current?.open && (
+                  <Fields key={active} collection={active} />
+                )}
                 <label>
                   Fotók
                   <input

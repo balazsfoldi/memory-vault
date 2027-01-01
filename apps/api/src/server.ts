@@ -18,6 +18,7 @@ import {
 } from "@vault/contracts";
 import { files } from "./files.ts";
 import { reminders } from "./reminders.ts";
+import { organize } from "./organize.ts";
 function project(row: Record<string, unknown>) {
   return { ...row, meta: JSON.parse(String(row.meta)) };
 }
@@ -295,6 +296,7 @@ export async function server(
         res.header("set-cookie", cookie("")).code(204).send();
       });
       files(api, store);
+      organize(api, store);
       reminders(api, store);
       api.post<{
         Params: { id: string };
@@ -386,7 +388,7 @@ export async function server(
             return fail(400);
           return db
             .prepare(
-              "select id,title,type,archived,revealAt,coalesce(revealAt>vault_now(),0) locked,(archived or coalesce(startsAt>vault_now(),0) or coalesce(endsAt<=vault_now(),0)) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where removed is null and owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
+              "select id,title,type,archived,revealAt,color,description,(select p.id from media p join memories m on p.memory=m.id join readable r on r.id=m.collection where r.id=c.id and p.id=c.cover and m.deleted is null) as cover,coalesce(revealAt>vault_now(),0) locked,(archived or coalesce(startsAt>vault_now(),0) or coalesce(endsAt<=vault_now(),0)) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where removed is null and owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
             )
             .all(actor.id, before ?? null, before ?? null, actor.id);
         },
@@ -442,7 +444,7 @@ export async function server(
             }
             const rows = db
               .prepare(
-                "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
+                "select m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
                   where +
                   " order by m.eventDate desc,m.id desc limit 31",
               )
@@ -484,7 +486,7 @@ export async function server(
           if (!allowed(actor.id, params.id)) return fail(404);
           const next = db
             .prepare(
-              "select m.id,m.body,m.eventDate,m.createdAt,m.version,m.meta from memories m where m.collection=? and m.deleted is null and not exists(select 1 from revealed r where r.user=? and r.memory=m.id) order by m.eventDate,m.id limit 1",
+              "select m.id,m.collection,m.body,m.eventDate,m.createdAt,m.version,m.meta from memories m where m.collection=? and m.deleted is null and not exists(select 1 from revealed r where r.user=? and r.memory=m.id) order by m.eventDate,m.id limit 1",
             )
             .get(params.id, actor.id);
           return { next: next ? project(next) : null };
@@ -540,7 +542,7 @@ export async function server(
           if (!date || !id) return fail(400);
           const rows = db
             .prepare(
-              "select id,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+              "select id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
             )
             .all(params.id, date, id);
           const last = rows[29];
@@ -557,7 +559,7 @@ export async function server(
         async ({ actor, params }) => {
           const row = db
             .prepare(
-              "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
+              "select m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
             )
             .get(actor.id, params.id);
           return row ? project(row) : fail(404);
@@ -566,7 +568,7 @@ export async function server(
       api.get("/trash", async ({ actor }) =>
         db
           .prepare(
-            "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
+            "select m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
           )
           .all(actor.id)
           .map(project),

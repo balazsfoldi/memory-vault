@@ -30,6 +30,10 @@ const meta = T.Object(
     people: names,
     tags: names,
     place: field,
+    accuracy: T.Optional(T.Number({ minimum: 0 })),
+    eventTime: T.Optional(
+      T.String({ pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }),
+    ),
     lat: T.Optional(T.Number({ minimum: -90, maximum: 90 })),
     lon: T.Optional(T.Number({ minimum: -180, maximum: 180 })),
     artist: field,
@@ -55,6 +59,9 @@ export const collection = T.Object({
   title: T.String(),
   type: T.Union([T.Literal("ARCHIVE"), T.Literal("JAR")]),
   total: T.Integer(),
+  cover: T.Optional(T.Union([uuid, T.Null()])),
+  color: T.Optional(T.String()),
+  description: T.Optional(T.String()),
   archived: T.Optional(T.Integer()),
   revealAt: T.Optional(T.Union([T.Integer(), T.Null()])),
   locked: T.Optional(T.Integer()),
@@ -73,7 +80,10 @@ export const memory = T.Object({
 });
 export type Entry = Static<typeof entry>;
 export type Collection = Static<typeof collection>;
-export type Memory = Static<typeof memory> & { source?: string };
+export type Memory = Static<typeof memory> & {
+  source?: string;
+  collection?: string;
+};
 export const today = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Budapest" }).format(
     new Date(),
