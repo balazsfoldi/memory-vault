@@ -1,0 +1,469 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  today,
+  type Collection,
+  type Memory,
+  type Entry,
+} from "@vault/contracts";
+import "./style.css";
+
+type User = { email: string; csrf: string };
+type Page = { items: Memory[]; next: string | null };
+type Install = Event & { prompt: () => Promise<void> };
+const date = (day: string) =>
+  new Date(day + "T12:00:00").toLocaleDateString("hu-HU", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+const brand = (
+  <div className="brand">
+    <img width="39" height="39" alt="" src="/icon.svg" />
+    Memory Vault
+  </div>
+);
+const art = <img className="art" src="/jar.svg" alt="" />;
+function App() {
+  const [user, setUser] = useState<User>();
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [install, setInstall] = useState<Install>();
+  const [jars, setJars] = useState<Collection[]>([]);
+  const [active, setActive] = useState("");
+  const [page, setPage] = useState<Page>({ items: [], next: null });
+  const [view, setView] = useState<"jar" | "memory" | "detail" | "install">(
+    "jar",
+  );
+  const [detail, setDetail] = useState<Memory>();
+  const [notice, setNotice] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef<Entry | undefined>(undefined);
+  const current = jars.find((c) => c.id === active);
+  function clear() {
+    setUser(undefined);
+    setJars([]);
+    setPage({ items: [], next: null });
+    setActive("");
+    setDetail(undefined);
+    setNotice("");
+    dialog.current?.close();
+  }
+  async function api<T>(
+    path: string,
+    data?: unknown,
+    key?: string,
+  ): Promise<T> {
+    const res = await fetch("/api/v1" + path, {
+      cache: "no-store",
+      ...(data
+        ? {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-csrf-token": user?.csrf || "",
+              ...(key ? { "idempotency-key": key } : {}),
+            },
+            body: JSON.stringify(data),
+          }
+        : {}),
+    });
+    if (!res.ok) {
+      if (res.status === 401) clear();
+      throw Error(
+        (
+          {
+            401:
+              path === "/auth/login"
+                ? "Hibás e-mail-cím vagy jelszó."
+                : "Jelentkezz be újra.",
+            403: "Nincs jogosultságod ehhez a művelethez.",
+            409: "Ütközés történt. Ellenőrizd az emlékeidet.",
+            429: "Túl sok próbálkozás. Várj egy percet.",
+            422: "Ellenőrizd a dátumot.",
+          } as Record<number, string>
+        )[res.status] || "A művelet nem sikerült. Próbáld újra.",
+      );
+    }
+    return res.status === 204 ? (undefined as T) : res.json();
+  }
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (err) {
+      setError(
+        err instanceof TypeError
+          ? "A szerver nem érhető el. Ellenőrizd a kapcsolatot."
+          : (err as Error).message,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function select(id: string, more = false) {
+    const result = await api<Page>(
+      "/collections/" +
+        id +
+        "/memories" +
+        (more && page.next ? "?before=" + encodeURIComponent(page.next) : ""),
+    );
+    setPage(
+      more ? { ...result, items: [...page.items, ...result.items] } : result,
+    );
+    setActive(id);
+  }
+  async function load(id?: string) {
+    const all: Collection[] = [];
+    let cursor = "";
+    do {
+      const batch = await api<Collection[]>("/collections" + cursor);
+      all.push(...batch);
+      cursor = batch.length === 30 ? "?before=" + batch[29]!.id : "";
+    } while (cursor);
+    setJars(all);
+    const target = id || all[0]?.id;
+    if (target) await select(target);
+  }
+  useEffect(() => {
+    const online = () => setOffline(!navigator.onLine);
+    const offer = (e: Event) => {
+      e.preventDefault();
+      setInstall(e as Install);
+    };
+    window.addEventListener("beforeinstallprompt", offer);
+    window.addEventListener("offline", online);
+    window.addEventListener("online", online);
+    window.addEventListener("appinstalled", () => setInstall(undefined));
+    void run(async () => {
+      try {
+        setUser(await api<User>("/auth/me"));
+      } catch (e) {
+        if ((e as Error).message === "Jelentkezz be újra.") return;
+        throw e;
+      }
+      await load();
+    });
+  }, []);
+  function show(mode: typeof view) {
+    setView(mode);
+    setError("");
+    setNotice("");
+    dialog.current?.showModal();
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const value = (k: string) => String(form.get(k) || "").trim();
+    void run(async () => {
+      if (!user) {
+        await api("/auth/login", {
+          email: value("email"),
+          password: form.get("password"),
+        });
+        setUser(await api<User>("/auth/me"));
+        await load();
+      } else if (view === "jar") {
+        const jar = await api<Collection>("/collections", {
+          title: value("title"),
+        });
+        dialog.current?.close();
+        await load(jar.id);
+        setNotice("Elkészült az üveged.");
+      } else if (view === "memory") {
+        const body = value("body"),
+          eventDate = value("eventDate");
+        if (!body) throw Error("Írj néhány szót az emlékről.");
+        if (
+          pending.current?.body !== body ||
+          pending.current.eventDate !== eventDate
+        )
+          pending.current = { body, eventDate, id: crypto.randomUUID() };
+        const draft = pending.current;
+        await api("/collections/" + active + "/memories", draft, draft.id);
+        pending.current = undefined;
+        dialog.current?.close();
+        await load(active);
+        setNotice("Emlék elmentve.");
+      }
+    });
+  }
+  const alert = error && <p role="alert">{error}</p>;
+  const disabled = busy || offline;
+  return (
+    <>
+      <header>
+        {brand}
+        <div className="actions">
+          <button
+            className="install"
+            onClick={() => {
+              if (install) {
+                void install.prompt();
+                setInstall(undefined);
+              } else show("install");
+            }}
+          >
+            ↓ Telepítés
+          </button>
+          {user && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await api("/auth/logout", {});
+                  clear();
+                })
+              }
+            >
+              Kilépés
+            </button>
+          )}
+        </div>
+      </header>
+      {offline && (
+        <p className="banner" role="status">
+          Nincs kapcsolat. A mentéshez internet szükséges.
+        </p>
+      )}
+      {!user ? (
+        <main className="welcome">
+          <section className="poster">
+            {art}
+            <h1>
+              Minden apró
+              <br />
+              pillanat számít.
+            </h1>
+            <p>Gyűjtsd össze a boldog emlékeidet.</p>
+          </section>
+          <section className="login">
+            <div className="eyebrow">Saját emléktár</div>
+            <h2>Üdv újra!</h2>
+            <p>Lépj be az emlékeidhez.</p>
+            <form onSubmit={submit}>
+              <label>
+                E-mail-cím
+                <input
+                  name="email"
+                  autoComplete="username"
+                  type="email"
+                  placeholder="nev@pelda.hu"
+                  required
+                />
+              </label>
+              <label>
+                Jelszó
+                <input
+                  name="password"
+                  autoComplete="current-password"
+                  type="password"
+                  required
+                />
+              </label>
+              {alert}
+              <button className="primary" disabled={disabled}>
+                {busy ? "Betöltés…" : "Belépés →"}
+              </button>
+            </form>
+            <details>
+              <summary>Első belépés vagy elfelejtett jelszó?</summary>A projekt
+              mappájában Docker esetén futtasd a{" "}
+              <code>
+                docker compose -f infra/compose.yaml exec api node
+                scripts/owner.ts
+              </code>{" "}
+              parancsot. Helyi Node.js esetén a <code>pnpm owner</code>{" "}
+              parancsot használd. Új jelszóhoz írd a végére a{" "}
+              <code>--reset</code> kapcsolót.
+            </details>
+          </section>
+        </main>
+      ) : (
+        <main className="dashboard">
+          <nav aria-label="Gyűjtemények">
+            <label>
+              Gyűjtemény
+              <select
+                disabled={disabled}
+                value={active}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  void run(() => select(id));
+                }}
+              >
+                {jars.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button disabled={disabled} onClick={() => show("jar")}>
+              ＋ Új üveg
+            </button>
+          </nav>
+          {!dialog.current?.open && alert}
+          {current ? (
+            <>
+              <section className="hero">
+                <div>
+                  <div className="eyebrow">
+                    {current.type === "JAR"
+                      ? "Nyitott boldogságüveg"
+                      : "Csak neked"}
+                  </div>
+                  <h1>{current.title}</h1>
+                  <button
+                    className="primary"
+                    disabled={disabled}
+                    onClick={() => show("memory")}
+                  >
+                    ＋ Új emlék
+                  </button>
+                </div>
+                {art}
+              </section>
+              <div role="status">{notice}</div>
+              <div className="heading">
+                <h2>
+                  Emlékek <small>{current.total}</small>
+                </h2>
+                {busy && "Betöltés…"}
+              </div>
+              {page.items.length === 0 ? (
+                <p className="empty">
+                  Itt még nincsenek emlékek. Mi okozott ma örömet?
+                </p>
+              ) : (
+                <div className="grid">
+                  {page.items.map((m) => (
+                    <button
+                      key={m.id}
+                      disabled={busy}
+                      onClick={() => {
+                        setDetail(m);
+                        show("detail");
+                      }}
+                    >
+                      <time>{date(m.eventDate)}</time>
+                      <span>{m.body}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {page.next && (
+                <button
+                  disabled={disabled}
+                  onClick={() => run(() => select(active, true))}
+                >
+                  További emlékek
+                </button>
+              )}
+            </>
+          ) : (
+            <button disabled={disabled} onClick={() => run(() => load())}>
+              {busy ? "Betöltés…" : "Újrapróbálás"}
+            </button>
+          )}
+        </main>
+      )}
+      <dialog
+        ref={dialog}
+        aria-labelledby="modal"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onClose={() => {
+          setError("");
+          setDetail(undefined);
+          pending.current = undefined;
+          dialog.current?.querySelector("form")?.reset();
+        }}
+      >
+        <div className="heading">
+          <h2 id="modal">
+            {
+              {
+                jar: "Új boldogságüveg",
+                memory: "Új emlék",
+                detail: "Emlék",
+                install: "Telepítés",
+              }[view]
+            }
+          </h2>
+          <button
+            aria-label="Bezárás"
+            disabled={busy}
+            onClick={() => dialog.current?.close()}
+          >
+            ×
+          </button>
+        </div>
+        {view === "install" ? (
+          <p>
+            iPhone-on nyisd meg a Safarit, majd válaszd a Megosztás →
+            Főképernyőhöz adás lehetőséget. Androidon a Chrome menüjében keresd
+            az Alkalmazás telepítése vagy Hozzáadás a kezdőképernyőhöz pontot.
+            Telefonon biztonságos HTTPS-kapcsolat szükséges.
+          </p>
+        ) : view === "detail" && detail ? (
+          <>
+            <time>{date(detail.eventDate)}</time>
+            <p className="text">{detail.body}</p>
+          </>
+        ) : (
+          <form key={view} onSubmit={submit}>
+            {view === "jar" ? (
+              <label>
+                Az üveg neve
+                <input
+                  name="title"
+                  placeholder="Boldogságüveg 2027"
+                  required
+                  maxLength={80}
+                />
+              </label>
+            ) : (
+              <>
+                <p>{current?.title}</p>
+                <label>
+                  Mi történt?
+                  <textarea
+                    rows={6}
+                    name="body"
+                    maxLength={20000}
+                    required
+                    placeholder="Egy pillanat, amit szeretnék megőrizni…"
+                  />
+                </label>
+                <label>
+                  Az emlék napja
+                  <input
+                    type="date"
+                    name="eventDate"
+                    required
+                    defaultValue={today()}
+                    max={today()}
+                  />
+                </label>
+              </>
+            )}
+            {alert}
+            <button disabled={disabled} className="primary">
+              {busy
+                ? "Mentés…"
+                : view === "jar"
+                  ? "Üveg létrehozása"
+                  : "Emlék mentése"}
+            </button>
+          </form>
+        )}
+      </dialog>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
