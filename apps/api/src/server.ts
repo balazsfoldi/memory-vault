@@ -171,14 +171,27 @@ export async function server(
         res.header("set-cookie", cookie("")).code(204).send();
       });
       api.get("/openapi.json", async () => app.swagger());
-      api.post<{ Body: { title: string } }>(
+      api.post<{ Body: { title: string; revealAt?: number; endsAt?: number } }>(
         "/collections",
         { schema: { body: jar, response: { 201: collection } } },
         async ({ actor, body }, res) => {
           const id = randomUUID();
+          const end = body.endsAt ?? body.revealAt;
+          if (
+            (end !== undefined && end <= store.clock()) ||
+            (body.revealAt !== undefined &&
+              (body.revealAt < (end ?? 0) || body.revealAt > 8640000000000000))
+          )
+            return fail(422);
           db.prepare(
-            "insert into collections(id,owner,title,type) values(?,?,?,'JAR')",
-          ).run(id, actor.id, body.title.trim());
+            "insert into collections(id,owner,title,type,revealAt,endsAt) values(?,?,?,'JAR',?,?)",
+          ).run(
+            id,
+            actor.id,
+            body.title.trim(),
+            body.revealAt ?? null,
+            end ?? null,
+          );
           return res
             .code(201)
             .send({ id, title: body.title.trim(), type: "JAR", total: 0 });
@@ -195,7 +208,7 @@ export async function server(
             return fail(400);
           return db
             .prepare(
-              "select id,title,type,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
+              "select id,title,type,revealAt,coalesce(revealAt>vault_now(),0) locked,coalesce(endsAt<=vault_now(),0) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
             )
             .all(actor.id, before ?? null, before ?? null, actor.id);
         },
@@ -251,7 +264,7 @@ export async function server(
             }
             const rows = db
               .prepare(
-                "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join collections c on c.id=m.collection where " +
+                "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
                   where +
                   " order by m.eventDate desc,m.id desc limit 31",
               )
@@ -267,6 +280,55 @@ export async function server(
           },
         );
       }
+      api.get<{ Params: { id: string } }>(
+        "/collections/:id/weeks",
+        { schema: { params } },
+        async ({ params, actor }) => {
+          if (
+            !db
+              .prepare("select id from collections where id=? and owner=?")
+              .get(params.id, actor.id)
+          )
+            return fail(404);
+          return db
+            .prepare(
+              "select distinct strftime('%G-W%V',eventDate) week from memories where collection=? and deleted is null order by week desc",
+            )
+            .all(params.id);
+        },
+      );
+      api.get<{ Params: { id: string } }>(
+        "/collections/:id/reveal",
+        { schema: { params } },
+        async ({ params, actor }) => {
+          if (!allowed(actor.id, params.id)) return fail(404);
+          const next = db
+            .prepare(
+              "select m.id,m.body,m.eventDate,m.createdAt,m.version,m.meta from memories m where m.collection=? and m.deleted is null and not exists(select 1 from revealed r where r.user=? and r.memory=m.id) order by m.eventDate,m.id limit 1",
+            )
+            .get(params.id, actor.id);
+          return { next: next ? project(next) : null };
+        },
+      );
+      api.post<{ Params: { id: string; memoryId: string } }>(
+        "/collections/:id/reveal/:memoryId",
+        async ({ params, actor }) => {
+          if (
+            !allowed(actor.id, params.id) ||
+            !db
+              .prepare(
+                "select id from memories where collection=? and id=? and deleted is null",
+              )
+              .get(params.id, params.memoryId)
+          )
+            return fail(404);
+          db.prepare("insert or ignore into revealed values(?,?)").run(
+            actor.id,
+            params.memoryId,
+          );
+          return { ok: true };
+        },
+      );
       type Path = { Params: { id: string } };
       api.get<Path>(
         "/collections/:id",
@@ -280,7 +342,15 @@ export async function server(
         "/collections/:id/memories",
         { schema: { params } },
         async ({ actor, params, query }) => {
-          if (!allowed(actor.id, params.id)) return fail(404);
+          if (!allowed(actor.id, params.id)) {
+            if (
+              !db
+                .prepare("select id from collections where id=? and owner=?")
+                .get(params.id, actor.id)
+            )
+              return fail(404);
+            return { items: [], next: null };
+          }
           const cursor = query.before || "9999-12-31:z";
           if (typeof cursor !== "string" || cursor.length > 60)
             return fail(400);
@@ -305,7 +375,7 @@ export async function server(
         async ({ actor, params }) => {
           const row = db
             .prepare(
-              "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
+              "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
             )
             .get(actor.id, params.id);
           return row ? project(row) : fail(404);
@@ -314,7 +384,7 @@ export async function server(
       api.get("/trash", async ({ actor }) =>
         db
           .prepare(
-            "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join collections c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
+            "select m.id,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is not null order by m.deleted desc",
           )
           .all(actor.id)
           .map(project),
@@ -396,7 +466,12 @@ export async function server(
           if (typeof key !== "string" || !key || key.length > 128)
             return fail(400);
           const result = atomic(() => {
-            if (!allowed(actor.id, params.id)) return fail(404);
+            const destination = db
+              .prepare(
+                "select endsAt from collections where id=? and owner=? and lock_mode='OPEN'",
+              )
+              .get(params.id, actor.id);
+            if (!destination) return fail(404);
             validateEntry(body);
             if (body.eventDate > today()) return fail(422);
             const prior = db
@@ -413,6 +488,11 @@ export async function server(
               return fail(409);
             const createdAt = prior?.createdAt || new Date().toISOString();
             if (!prior) {
+              if (
+                destination.endsAt !== null &&
+                Number(destination.endsAt) <= store.clock()
+              )
+                return fail(409);
               if (db.prepare("select id from memories where id=?").get(body.id))
                 return fail(409);
               db.prepare(

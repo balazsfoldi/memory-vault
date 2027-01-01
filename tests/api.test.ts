@@ -10,7 +10,8 @@ import { server } from "../apps/api/src/server.ts";
 test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "vault-test-"));
   const path = join(tmp, "test.sqlite");
-  const store = open(path);
+  let now = Date.now();
+  const store = open(path, () => now);
   assert.equal(
     store.db.prepare("pragma journal_mode").get()?.journal_mode,
     "wal",
@@ -158,6 +159,40 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     200,
   );
   assert.equal((await get(url)).json().items[0].body, "edited");
+  const boundary = now + 1000;
+  const locked = (
+    await post("/collections", { title: "Zárt", revealAt: boundary })
+  ).json();
+  const dest = "/collections/" + locked.id + "/memories";
+  const secret = { ...draft, id: randomUUID(), body: "titkos" };
+  const write = () =>
+    app.inject({
+      method: "POST",
+      url: prefix + dest,
+      headers: { ...headers, "idempotency-key": randomUUID() },
+      payload: { ...secret, id: randomUUID() },
+    });
+  const receipt = await write();
+  assert.equal(receipt.statusCode, 201);
+  assert(!receipt.body.includes("titkos"));
+  now = boundary - 1;
+  assert.equal((await get("/memories/" + receipt.json().id)).statusCode, 404);
+  for (const route of [dest, "/timeline", "/search?q=titkos", "/trash"])
+    assert(!(await get(route)).body.includes("titkos"));
+  const reveal = "/collections/" + locked.id + "/reveal";
+  assert.equal((await get(reveal)).statusCode, 404);
+  now = boundary;
+  assert.equal((await get(reveal)).json().next.id, receipt.json().id);
+  assert.equal(
+    (await post(reveal + "/" + receipt.json().id, {})).statusCode,
+    200,
+  );
+  assert.equal((await get(reveal)).json().next, null);
+  assert.equal(
+    (await get("/memories/" + receipt.json().id)).json().body,
+    "titkos",
+  );
+  assert.equal((await write()).statusCode, 409);
   const rotated = await post("/auth/login", { email, password });
   assert.equal(rotated.statusCode, 200);
   assert.equal((await get(url)).statusCode, 401);

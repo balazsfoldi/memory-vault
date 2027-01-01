@@ -38,6 +38,18 @@ function App() {
   const [view, setView] = useState<
     "jar" | "memory" | "detail" | "trash" | "install"
   >("jar");
+  const [weeks, setWeeks] = useState<{ week: string }[]>([]);
+  async function reveal() {
+    const path = "/collections/" + active + "/reveal";
+    const { next } = await api<{ next: Memory | null }>(path);
+    if (!next) {
+      setNotice("Minden cetlit elolvastál.");
+      return;
+    }
+    setDetail(next);
+    show("detail");
+    await api(path + "/" + next.id, {});
+  }
   const [filter, setFilter] = useState<string>();
   async function browse(filter: string, more = false) {
     const result = await api<Page>(
@@ -133,6 +145,7 @@ function App() {
     );
     setFilter(undefined);
     setActive(id);
+    setWeeks(await api<{ week: string }[]>("/collections/" + id + "/weeks"));
   }
   async function load(id?: string) {
     const all: Collection[] = [];
@@ -187,6 +200,10 @@ function App() {
       } else if (view === "jar") {
         const jar = await api<Collection>("/collections", {
           title: value("title"),
+          ...(value("reveal")
+            ? { revealAt: new Date(value("reveal")).getTime() }
+            : {}),
+          ...(value("end") ? { endsAt: new Date(value("end")).getTime() } : {}),
         });
         dialog.current?.close();
         await load(jar.id);
@@ -344,13 +361,26 @@ function App() {
                 <div>
                   <div className="eyebrow">
                     {current.type === "JAR"
-                      ? "Nyitott boldogságüveg"
+                      ? current.locked
+                        ? "Lezárt üveg"
+                        : current.closed
+                          ? "Gyűjtés lezárva"
+                          : "Nyitott boldogságüveg"
                       : "Csak neked"}
                   </div>
                   <h1>{current.title}</h1>
+                  {current.locked && current.revealAt ? (
+                    <p>
+                      Felbontás:{" "}
+                      {new Date(current.revealAt).toLocaleString("hu-HU")}{" "}
+                      <button onClick={() => run(() => load(active))}>
+                        Frissítés
+                      </button>
+                    </p>
+                  ) : null}
                   <button
                     className="primary"
-                    disabled={disabled}
+                    disabled={disabled || !!current.closed}
                     onClick={() => show("memory")}
                   >
                     ＋ Új emlék
@@ -359,6 +389,17 @@ function App() {
                 {art}
               </section>
               <div role="status">{notice}</div>
+              {current.type === "JAR" && (
+                <details>
+                  <summary>Hetek emlékkel: {weeks.length}</summary>
+                  {weeks.map((x) => x.week).join(" · ")}
+                </details>
+              )}
+              {current.revealAt && !current.locked ? (
+                <button disabled={disabled} onClick={() => run(reveal)}>
+                  Következő cetli
+                </button>
+              ) : null}
               <form
                 className="filters"
                 onSubmit={(e) => {
@@ -423,7 +464,9 @@ function App() {
                 <p className="empty">
                   {filter
                     ? "Nincs találat."
-                    : "Itt még nincsenek emlékek. Mi okozott ma örömet?"}
+                    : current.locked
+                      ? "A cetlik a felbontásig rejtve maradnak."
+                      : "Itt még nincsenek emlékek. Mi okozott ma örömet?"}
                 </p>
               ) : (
                 <div className="grid">
@@ -618,15 +661,30 @@ function App() {
         ) : (
           <form key={view} onSubmit={submit}>
             {view === "jar" ? (
-              <label>
-                Az üveg neve
-                <input
-                  name="title"
-                  placeholder="Boldogságüveg 2027"
-                  required
-                  maxLength={80}
-                />
-              </label>
+              <>
+                <label>
+                  Az üveg neve
+                  <input
+                    name="title"
+                    placeholder="Boldogságüveg 2027"
+                    required
+                    maxLength={80}
+                  />
+                </label>
+                <label>
+                  Gyűjtés vége (opcionális)
+                  <input type="datetime-local" name="end" />
+                </label>
+                <label>
+                  Felbontás (opcionális)
+                  <input type="datetime-local" name="reveal" />
+                </label>
+                <p>
+                  Felbontási idővel a tartalom addig rejtve marad. Korábbi
+                  gyűjtési határ nélkül a felbontás zárja a gyűjtést. Az
+                  időpontok a készülék helyi idejében értendők.
+                </p>
+              </>
             ) : (
               <>
                 <p>{current?.title}</p>

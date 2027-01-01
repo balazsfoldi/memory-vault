@@ -5,16 +5,20 @@ import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
 import { and, eq } from "drizzle-orm";
 
-const collections = sqliteTable("collections", {
+const collections = sqliteTable("readable", {
   id: text().primaryKey(),
   owner: text().notNull(),
   type: text().notNull(),
   title: text().notNull(),
   mode: text("lock_mode").notNull(),
 });
-export function open(file = process.env.DATABASE_PATH || "data/vault.sqlite") {
+export function open(
+  file = process.env.DATABASE_PATH || "data/vault.sqlite",
+  clock = Date.now,
+) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(file);
+  db.function("vault_now", clock);
   db.exec(
     "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;",
   );
@@ -43,7 +47,11 @@ export function open(file = process.env.DATABASE_PATH || "data/vault.sqlite") {
       db.exec(
         readFileSync(new URL("../migrations/003.sql", import.meta.url), "utf8"),
       );
-    else if (version !== 3) throw Error("Unsupported DB version");
+    if (Number(version) < 4)
+      db.exec(
+        readFileSync(new URL("../migrations/004.sql", import.meta.url), "utf8"),
+      );
+    else if (version !== 4) throw Error("Unsupported DB version");
   });
   const orm = new QueryBuilder();
   const allowed = (user: string, id: string) => {
@@ -60,5 +68,5 @@ export function open(file = process.env.DATABASE_PATH || "data/vault.sqlite") {
       .toSQL();
     return db.prepare(q.sql).get(...q.params.map(String));
   };
-  return { db, atomic, allowed };
+  return { db, atomic, allowed, clock };
 }

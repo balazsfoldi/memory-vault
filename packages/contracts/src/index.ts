@@ -8,7 +8,11 @@ export const credentials = T.Object(
   { additionalProperties: false },
 );
 export const jar = T.Object(
-  { title: T.String({ minLength: 1, maxLength: 80, pattern: "\\S" }) },
+  {
+    revealAt: T.Optional(T.Integer()),
+    endsAt: T.Optional(T.Integer()),
+    title: T.String({ minLength: 1, maxLength: 80, pattern: "\\S" }),
+  },
   { additionalProperties: false },
 );
 const field = T.Optional(T.String({ maxLength: 200 }));
@@ -49,6 +53,9 @@ export const collection = T.Object({
   title: T.String(),
   type: T.Union([T.Literal("ARCHIVE"), T.Literal("JAR")]),
   total: T.Integer(),
+  revealAt: T.Optional(T.Union([T.Integer(), T.Null()])),
+  locked: T.Optional(T.Integer()),
+  closed: T.Optional(T.Integer()),
 });
 export const receipt = T.Object({
   id: uuid,
