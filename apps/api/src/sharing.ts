@@ -14,6 +14,42 @@ export function invitations(
   { db, atomic, clock }: Store,
 ) {
   app.post<{ Body: { email: string; password: string; token: string } }>(
+    "/api/v1/auth/reset",
+    {
+      config: { rateLimit: { max: 6, timeWindow: 60000 } },
+      schema: {
+        body: {
+          ...credentials,
+          required: ["email", "password", "token"],
+          properties: {
+            ...credentials.properties,
+            token: { type: "string", pattern: "^[a-f0-9]{64}$" },
+          },
+        },
+      },
+    },
+    async ({ body }) => {
+      const find = () =>
+        db
+          .prepare(
+            "select r.user from resets r join users u on r.user=u.id join members m on r.member=m.id join collections c on c.id=m.collection where c.removed is null and u.role='GUEST' and u.email=? and r.expires>? and r.digest=?",
+          )
+          .get(body.email, clock(), digest(body.token));
+      if (!find()) deny();
+      const password = await derive(body.password);
+      return atomic(() => {
+        const row = find() ?? deny();
+        db.prepare("update users set password=? where id=?").run(
+          password,
+          row.user!,
+        );
+        db.prepare("delete from resets where user=?").run(row.user!);
+        db.prepare("delete from sessions where user=?").run(row.user!);
+        return { ok: true };
+      });
+    },
+  );
+  app.post<{ Body: { email: string; password: string; token: string } }>(
     "/api/v1/invitations/accept",
     {
       config: { rateLimit: { max: 8, timeWindow: 60000 } },
@@ -90,6 +126,63 @@ export function sharing(api: FastifyInstance, { db, clock }: Store) {
     )
       deny();
   }
+  api.post<{ Body: { name: string } }>(
+    "/profile",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["name"],
+          properties: { name: { type: "string", maxLength: 60 } },
+        },
+      },
+    },
+    async ({ actor, body }) => {
+      db.prepare("update users set display_name=? where id=?").run(
+        body.name.trim(),
+        actor.id,
+      );
+      return { ok: true };
+    },
+  );
+  type Target = { Params: { id: string; target: string } };
+  api.post<Target & { Body: { role: string } }>(
+    path + "/:target/role",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["role"],
+          properties: { role: { enum: ["EDITOR", "VIEWER"] } },
+        },
+      },
+    },
+    async ({ params, actor, body }) => {
+      check(params.id, actor.id);
+      if (
+        !db
+          .prepare("update members set role=? where collection=? and id=?")
+          .run(body.role, params.id, params.target).changes
+      )
+        deny();
+      return { ok: true };
+    },
+  );
+  api.post<Target>(path + "/:target/reset", async ({ params, actor }) => {
+    check(params.id, actor.id);
+    const member =
+      db
+        .prepare("select user from members where collection=? and id=?")
+        .get(params.id, params.target) ?? deny();
+    const token = randomBytes(32).toString("hex");
+    db.prepare("insert or replace into resets values(?,?,?,?)").run(
+      member.user!,
+      params.target,
+      digest(token),
+      clock() + 3600000,
+    );
+    return { token };
+  });
   api.get<P>(path, async ({ params, actor }) => {
     check(params.id, actor.id);
     return db

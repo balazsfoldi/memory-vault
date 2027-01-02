@@ -35,12 +35,14 @@ export function reminders(
   type Path = { Params: { id: string } };
   const owns = (actor: string, id: string) =>
     db
-      .prepare("select id from collections where id=? and owner=?")
+      .prepare(
+        "select id from collections where id=? and removed is null and id in (select collection from access where user=?)",
+      )
       .get(id, actor);
   api.get("/reminders", async ({ actor }) => {
     const rules = db
       .prepare(
-        "select r.*,c.title,c.endsAt from reminders r join collections c on c.id=r.collection where c.removed is null and c.archived=0 and c.owner=?",
+        "select r.*,c.title,c.endsAt from personal_rules r join collections c on c.id=r.collection where c.removed is null and c.archived=0 and r.user=? and exists(select 1 from access a where a.collection=c.id and a.user=r.user)",
       )
       .all(actor.id);
     return rules.map((row) => ({
@@ -89,16 +91,23 @@ export function reminders(
         return res.code(422).send();
       }
       db.prepare(
-        "insert into reminders(collection,frequency,day,time,zone) values(?,?,?,?,?) on conflict(collection) do update set frequency=excluded.frequency,day=excluded.day,time=excluded.time,zone=excluded.zone",
-      ).run(params.id, body.frequency, body.day, body.time, body.zone);
+        "insert into personal_rules(collection,user,frequency,day,time,zone) values(?,?,?,?,?,?) on conflict(collection,user) do update set frequency=excluded.frequency,day=excluded.day,time=excluded.time,zone=excluded.zone",
+      ).run(
+        params.id,
+        actor.id,
+        body.frequency,
+        body.day,
+        body.time,
+        body.zone,
+      );
       return { ok: true };
     },
   );
   api.post<Path>("/reminders/:id/seen", async ({ actor, params }, res) => {
     if (!owns(actor.id, params.id)) return res.code(404).send();
     const row = db
-      .prepare("select * from reminders where collection=?")
-      .get(params.id);
+      .prepare("select * from personal_rules where collection=? and user=?")
+      .get(params.id, actor.id);
     if (row) {
       const key = due(
         {
@@ -110,16 +119,18 @@ export function reminders(
         clock(),
       );
       if (key)
-        db.prepare("update reminders set seen=? where collection=?").run(
-          key,
-          params.id,
-        );
+        db.prepare(
+          "update personal_rules set seen=? where user=? and collection=?",
+        ).run(key, actor.id, params.id);
     }
     return { ok: true };
   });
   api.delete<Path>("/reminders/:id", async ({ actor, params }, res) => {
     if (!owns(actor.id, params.id)) return res.code(404).send();
-    db.prepare("delete from reminders where collection=?").run(params.id);
+    db.prepare("delete from personal_rules where collection=? and user=?").run(
+      params.id,
+      actor.id,
+    );
     return { ok: true };
   });
 }

@@ -72,7 +72,7 @@ export function push(api: FastifyInstance, { db, clock }: Store) {
   async function tick() {
     for (const row of db
       .prepare(
-        "select r.*,s.endpoint,s.keys from reminders r join collections c on c.id=r.collection join subscriptions s on s.user=c.owner where c.removed is null and c.archived=0 and (c.endsAt is null or c.endsAt>vault_now())",
+        "select r.*,s.endpoint,s.keys from personal_rules r join collections c on c.id=r.collection join subscriptions s on s.user=r.user join access a on a.user=r.user and a.collection=r.collection where c.removed is null and c.archived=0 and (c.endsAt is null or c.endsAt>vault_now())",
       )
       .all()) {
       const occurrence = due(

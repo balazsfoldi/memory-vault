@@ -17,8 +17,9 @@ import {
 import "./style.css";
 
 let invitation = location.hash.match(/^#invite=([a-f0-9]{64})$/)?.[1];
-if (invitation) history.replaceState(null, "", location.pathname);
-type User = { role: string; email: string; csrf: string };
+let resetToken = location.hash.match(/^#reset=([a-f0-9]{64})$/)?.[1];
+if (resetToken || invitation) history.replaceState(null, "", location.pathname);
+type User = { name: string; role: string; email: string; csrf: string };
 type Page = { items: Memory[]; next: string | null };
 type Install = Event & { prompt: () => Promise<void> };
 const date = (day: string) =>
@@ -339,6 +340,14 @@ function App() {
     const value = (k: string) => String(form.get(k) || "").trim();
     void run(async () => {
       if (!user) {
+        if (resetToken) {
+          await api("/auth/reset", {
+            email: value("email"),
+            password: form.get("password"),
+            token: resetToken,
+          });
+          resetToken = undefined;
+        }
         if (invitation)
           await api("/invitations/accept", {
             token: invitation,
@@ -538,9 +547,11 @@ function App() {
               <button className="primary" disabled={disabled}>
                 {busy
                   ? "Betöltés…"
-                  : invitation
-                    ? "Meghívó elfogadása és belépés"
-                    : "Belépés →"}
+                  : resetToken
+                    ? "Új jelszó mentése és belépés"
+                    : invitation
+                      ? "Meghívó elfogadása és belépés"
+                      : "Belépés →"}
               </button>
             </form>
             <details>
@@ -558,6 +569,29 @@ function App() {
         </main>
       ) : (
         <main className="dashboard">
+          <details>
+            <summary>Profilom</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = String(
+                  new FormData(e.currentTarget).get("name"),
+                ).trim();
+                void run(async () => {
+                  await api("/profile", { name });
+                  setUser({ ...user, name });
+                  if (active) await load(active);
+                  setNotice("Profil mentve.");
+                });
+              }}
+            >
+              <label>
+                Megjelenítési név a közös emlékeknél
+                <input name="name" defaultValue={user.name} maxLength={60} />
+              </label>
+              <button>Profil mentése</button>
+            </form>
+          </details>
           {syncInfo && <p role="status">{syncInfo}</p>}
           <Outbox jobs={jobs} jars={jars} refresh={replay} />
           <nav aria-label="Gyűjtemények">
@@ -688,6 +722,7 @@ function App() {
                 </p>
               )}
               <div className="tools" key={active}>
+                <Reminders api={api} id={active} />
                 {current.role === "OWNER" && (
                   <>
                     {current.type === "JAR" && (
@@ -735,7 +770,9 @@ function App() {
                         ))}
                         {link && (
                           <label>
-                            Meghívólink
+                            {link.includes("#reset=")
+                              ? "Jelszó-visszaállítási link · 1 óráig él"
+                              : "Meghívólink"}
                             <input
                               readOnly
                               value={link}
@@ -756,6 +793,54 @@ function App() {
                         {members.map((m) => (
                           <p key={m.id}>
                             {m.label} ·{" "}
+                            {m.label !== "Függő meghívás" && (
+                              <>
+                                <button
+                                  disabled={disabled}
+                                  onClick={() =>
+                                    run(async () => {
+                                      const path =
+                                        "/collections/" + active + "/members";
+                                      await api(path + "/" + m.id + "/role", {
+                                        role:
+                                          m.role === "VIEWER"
+                                            ? "EDITOR"
+                                            : "VIEWER",
+                                      });
+                                      setMembers(await api(path));
+                                    })
+                                  }
+                                >
+                                  {m.role === "VIEWER"
+                                    ? "Legyen szerkesztő"
+                                    : "Legyen megtekintő"}
+                                </button>
+                                <button
+                                  disabled={disabled}
+                                  onClick={() =>
+                                    run(async () => {
+                                      const result = await api<{
+                                        token: string;
+                                      }>(
+                                        "/collections/" +
+                                          active +
+                                          "/members/" +
+                                          m.id +
+                                          "/reset",
+                                        {},
+                                      );
+                                      setLink(
+                                        location.origin +
+                                          "/#reset=" +
+                                          result.token,
+                                      );
+                                    })
+                                  }
+                                >
+                                  Jelszó-visszaállítás
+                                </button>
+                              </>
+                            )}
                             {m.role === "VIEWER" ? "Megtekintő" : "Szerkesztő"}{" "}
                             <button
                               disabled={disabled}
@@ -780,7 +865,7 @@ function App() {
                         ))}
                       </details>
                     )}
-                    <Reminders api={api} id={active} />
+
                     <details>
                       <summary>Adatkezelés</summary>
                       {storage && (

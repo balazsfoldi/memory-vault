@@ -91,7 +91,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "2.1.0" } },
+    openapi: { info: { title: "Memory Vault", version: "2.2.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);
@@ -317,6 +317,9 @@ export async function server(
       );
       api.get("/auth/me", async ({ actor }) => ({
         email: actor.email,
+        name: db
+          .prepare("select display_name from users where id=?")
+          .get(actor.id)?.display_name,
         role: db.prepare("select role from users where id=?").get(actor.id)
           ?.role,
         csrf: actor.csrf,
@@ -559,7 +562,7 @@ export async function server(
             }
             const rows = db
               .prepare(
-                "select exists(select 1 from favorites where memory=m.id and user=?) favorite,m.author=? mine,case when m.author=c.owner then 'Tulajdonos' else 'Vendég '||substr(m.author,1,6) end authorLabel,m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
+                "select exists(select 1 from favorites where memory=m.id and user=?) favorite,m.author=? mine,coalesce((select nullif(display_name,'') from users where id=m.author),case when m.author=c.owner then 'Tulajdonos' else 'Vendég '||substr(m.author,1,6) end) authorLabel,m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
                   where +
                   (query.mode === "random"
                     ? " order by random() limit 1"
@@ -660,7 +663,7 @@ export async function server(
           if (!date || !id) return fail(400);
           const rows = db
             .prepare(
-              "select exists(select 1 from favorites where memory=memories.id and user=?) favorite,author=? mine,case when author=(select owner from collections where id=memories.collection) then 'Tulajdonos' else 'Vendég '||substr(author,1,6) end authorLabel,id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+              "select exists(select 1 from favorites where memory=memories.id and user=?) favorite,author=? mine,coalesce((select nullif(display_name,'') from users where id=memories.author),case when author=(select owner from collections where id=memories.collection) then 'Tulajdonos' else 'Vendég '||substr(author,1,6) end) authorLabel,id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
             )
             .all(actor.id, actor.id, params.id, date, id);
           const last = rows[29];

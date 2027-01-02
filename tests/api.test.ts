@@ -113,8 +113,13 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
         const invite = await post(path, { role });
         assert.equal(invite.statusCode, 200);
         const token = invite.json().token;
-        assert.equal((await accept(token)).statusCode, 200);
-        assert.equal((await accept(token)).statusCode, 404);
+        assert.deepEqual(
+          (await Promise.all([accept(token), accept(token)]))
+            .map((r) => r.statusCode)
+            .sort(),
+          [200, 404],
+          "T07 concurrent acceptance",
+        );
         const auth = await app.inject({
           method: "POST",
           url: prefix + "/auth/login",
@@ -147,6 +152,44 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
         const member = (await get(path))
           .json()
           .find((m: { label: string }) => m.label === address);
+        const base = path + "/" + member.id;
+        const rule = "/reminders/" + jar.json().id;
+        assert.equal(
+          (
+            await app.inject({
+              method: "POST",
+              url: prefix + rule,
+              headers: guest,
+              payload: {
+                frequency: "daily",
+                day: 1,
+                time: "08:00",
+                zone: "Europe/Budapest",
+              },
+            })
+          ).statusCode,
+          200,
+        );
+        assert.equal((await read("/reminders")).json().length, 1);
+        assert.equal((await get("/reminders")).json().length, 0);
+        assert.equal(
+          (await post(base + "/role", { role: "VIEWER" })).statusCode,
+          200,
+        );
+        assert.equal((await read("/collections")).json()[0].role, "VIEWER");
+        if (role === "EDITOR") {
+          const reset = (await post(base + "/reset", {})).json().token;
+          const use = () =>
+            app.inject({
+              method: "POST",
+              url: prefix + "/auth/reset",
+              headers: { origin },
+              payload: { email: address, password: randomUUID(), token: reset },
+            });
+          assert.equal((await use()).statusCode, 200);
+          assert.equal((await use()).statusCode, 404);
+          assert.equal((await read("/auth/me")).statusCode, 401);
+        }
         assert.equal(
           (
             await app.inject({
@@ -157,8 +200,9 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
           ).statusCode,
           200,
         );
-        assert.equal((await read(url)).statusCode, 404);
-        assert.equal((await read("/memories/" + draft.id)).statusCode, 404);
+        const denied = role === "EDITOR" ? 401 : 404;
+        assert.equal((await read(url)).statusCode, denied);
+        assert.equal((await read("/memories/" + draft.id)).statusCode, denied);
         store.db.prepare("delete from memories where id=?").run(id);
       }
     },
