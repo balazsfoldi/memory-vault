@@ -37,7 +37,20 @@ export function files(api: FastifyInstance, store: Store) {
   const fail = (statusCode: number): never => {
     throw Object.assign(Error(), { statusCode });
   };
-  api.get("/storage", async () => ({ low: store.storage().low }));
+  api.get("/storage", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const path = store.db.location();
+    const last = path
+      ? Number(await readFile(path + ".verified", "utf8").catch(() => "0"))
+      : 0;
+    const { low, free } = store.storage();
+    return {
+      low,
+      freeMiB: Math.floor(free / 1048576),
+      verified:
+        last > 0 && last <= Date.now() && Date.now() - last < 36 * 3600000,
+    };
+  });
   const max = Number(process.env.MAX_PHOTO_BYTES || 26214400);
   if (!Number.isSafeInteger(max) || max < 1)
     throw Error("Invalid MAX_PHOTO_BYTES");

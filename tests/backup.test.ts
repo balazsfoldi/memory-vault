@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { transfer } from "../scripts/backup.ts";
+import { verifiedBackup, transfer } from "../scripts/backup.ts";
 import { open } from "../packages/db/src/index.ts";
 test("T17 encrypted snapshot, failed authentication and isolated restore", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "vault-"));
@@ -17,7 +17,10 @@ test("T17 encrypted snapshot, failed authentication and isolated restore", async
   db.exec(
     "insert into users(id,email,password) values('1','fiction@example.invalid','test'); insert into sessions values('abc','1',123)",
   );
-  await transfer("backup", src, enc, key);
+  await verifiedBackup(src, enc, key);
+  assert(existsSync(src + ".verified"));
+  await assert.rejects(verifiedBackup(src, enc, key));
+  assert(!existsSync(src + ".verified"));
   db.close();
   await assert.rejects(transfer("restore", enc, copy, randomBytes(32)));
   assert(!existsSync(copy));

@@ -67,7 +67,11 @@ function App() {
   const [draftText, setDraftText] = useState("");
   const [trash, setTrash] = useState<Memory[]>([]);
   const uploads = useRef(new Map<File, string>());
-  const [low, setLow] = useState(false);
+  const [storage, setStorage] = useState<{
+    low: boolean;
+    freeMiB: number;
+    verified: boolean;
+  }>();
   const [progress, setProgress] = useState("");
   const abort = useRef<AbortController | null>(null);
   const [detail, setDetail] = useState<Memory>();
@@ -78,6 +82,7 @@ function App() {
   function clear() {
     setUser(undefined);
     setJarTrash([]);
+    setStorage(undefined);
     setDraftText("");
     setFilter(undefined);
     setWeeks([]);
@@ -170,7 +175,11 @@ function App() {
       cursor = batch.length === 30 ? "?before=" + batch[29]!.id : "";
     } while (cursor);
     setJars(all);
-    setLow((await api<{ low: boolean }>("/storage")).low);
+    setStorage(
+      await api<{ low: boolean; freeMiB: number; verified: boolean }>(
+        "/storage",
+      ),
+    );
     const target = id || all[0]?.id;
     if (target) await select(target);
   }
@@ -476,7 +485,12 @@ function App() {
                 )}
               </section>
               <div role="status">{notice}</div>
-              {low && (
+              {storage && !storage.verified && (
+                <p role="alert">
+                  Az elmúlt 36 órából nincs ellenőrzött mentés.
+                </p>
+              )}
+              {storage?.low && (
                 <p role="alert">
                   A tárhely legalább 80%-a megtelt. Ellenőrizd a szerver szabad
                   helyét.
@@ -485,6 +499,13 @@ function App() {
               <Reminders api={api} id={active} />
               <details>
                 <summary>Adatkezelés</summary>
+                {storage && (
+                  <p>
+                    Szabad tárhely: {storage.freeMiB.toLocaleString("hu-HU")}{" "}
+                    MiB · Mentés:{" "}
+                    {storage.verified ? "ellenőrizve" : "ellenőrzés szükséges"}
+                  </p>
+                )}
                 {!current.archived && (
                   <form
                     key={active}

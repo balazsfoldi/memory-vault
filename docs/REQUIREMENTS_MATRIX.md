@@ -63,3 +63,5 @@ The API integration test covers owner bootstrap, session rotation, negative writ
 | T20 | MV-019.01|Push refusal preserves in-app delivery |
 | T21 | MV-026.01|Shared summary includes readable entries only |
 | T22 | MV-008.01|Full disk yields clear error and consistent DB |
+
+T17 (1.0.1) — tests/backup.test.ts checks the verification marker, collision failure, invalid key and session clearing. External disk recovery remains open.

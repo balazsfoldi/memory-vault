@@ -61,3 +61,7 @@ MV-008.01, MV-006.10 · Simulated zero free bytes returns 507 with no media rows
 ## 1.0.0 source package
 
 Local lint, type checking, production build, four Node tests and mobile Chromium, Firefox and WebKit scenarios passed. Python verified the exported media and all manifest hashes. Production dependency audit returned no known vulnerabilities. Logout clears pending uploads, filters, drafts and trash from component state. Docker now caches installation separately from source builds. Physical acceptance and operational checks remain open in RELEASE.md.
+
+## 1.0.1
+
+MV-012 / T17 adds an isolated drill per CLI backup, a free-space guard and a 36-hour status warning. Local lint, build, Node tests and Chromium passed. Xiaomi access confirmed by owner. Owner selected same-drive storage with separate key and no automatic pruning. Independent recovery remains open.

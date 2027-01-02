@@ -156,10 +156,47 @@ if (
   const [, , action, source, target] = process.argv;
   if (!source || !target || (action !== "backup" && action !== "restore"))
     throw Error("backup|restore SOURCE NEW_TARGET");
-  await transfer(
-    action,
-    source,
-    target,
-    await readFile(process.env.BACKUP_KEY_FILE || "/run/secrets/vault-key"),
+  const key = await readFile(
+    process.env.BACKUP_KEY_FILE || "/run/secrets/vault-key",
   );
+  if (action === "backup") {
+    await verifiedBackup(source, target, key);
+  } else await transfer(action, source, target, key);
+}
+
+export async function verifiedBackup(
+  source: string,
+  target: string,
+  key: Buffer,
+) {
+  const marker = source + ".verified";
+  try {
+    const { statfs, writeFile } = await import("node:fs/promises");
+    const fs = await statfs(dirname(source));
+    const { statSync } = await import("node:fs");
+    const db = new DatabaseSync(source, { readOnly: true });
+    let bytes = statSync(source).size;
+    try {
+      if (db.prepare("select name from sqlite_master where name='media'").get())
+        for (const row of db.prepare("select id from media").iterate()) {
+          const path = join(dirname(source), "media", String(row.id));
+          bytes += statSync(path).size + statSync(path + ".webp").size;
+        }
+    } finally {
+      db.close();
+    }
+    if (fs.bavail * fs.bsize < bytes * 5 + 512 * 1024 ** 2)
+      throw Error("Insufficient recovery space");
+    await transfer("backup", source, target, key);
+    const drill = await mkdtemp(join(dirname(source), ".verify-"));
+    try {
+      await transfer("restore", target, join(drill, "vault.sqlite"), key);
+    } finally {
+      await rm(drill, { recursive: true, force: true });
+    }
+    await writeFile(marker, String(Date.now()), { mode: 0o600 });
+  } catch (error) {
+    await rm(marker, { force: true });
+    throw error;
+  }
 }

@@ -9,3 +9,7 @@ After rebuilding the Pi images, schedule this example daily via crontab, adaptin
 ```
 
 With Node 24 run `BACKUP_KEY_FILE=$HOME/vault-key node scripts/backup.ts restore /mnt/private/FILE.enc recovery/vault.sqlite` into an empty local directory. Existing targets are refused. Sessions are cleared. Use an isolated instance with DATABASE_PATH pointing at the restored file. Check login, counts and sample entries before any cutover. Retain the old volume for rollback. Schema 005 snapshots include referenced originals and thumbnails from the adjacent media directory. Reserve temporary space for the full archive on the database volume. Restore into an empty directory only. Discard failed staging directories before retrying. Keep configuration and TLS keys separately protected. Never store the key alongside backups.
+
+## 1.0.1 daily verification
+
+The CLI reserves space for recovery, serializes daily runs with flock and restores each new encrypted file into a private temporary directory. It clears sessions in the restored copy and removes the drill directory. The owner sees a warning on reload if verification failed or is older than 36 hours. Check the scheduler log if no fresh marker appears. The local schedule keeps every snapshot until manual review. On a single SSD protect the separate key file and plan independent encrypted replication. Neither local snapshots nor the drill protect against loss of that drive.
