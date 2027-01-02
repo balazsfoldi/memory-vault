@@ -452,3 +452,68 @@ dialog form p {
   gap: 0.45rem;
   margin-block: 1rem;
 }
+
+.wrapped {
+  margin-top: 1rem;
+  padding: clamp(16px, 5vw, 48px);
+  background:
+    radial-gradient(ellipse at 92% 10%, #466653, transparent 58%), #153731;
+  color: #fff4d8;
+  border-radius: 24px;
+  overflow-wrap: anywhere;
+}
+.wrapped h2 {
+  color: inherit;
+  font:
+    normal clamp(1.7rem, 5vw, 3rem)/1.15 Georgia,
+    serif;
+}
+.wrapped article {
+  padding: 1rem 0;
+}
+.wrapped img {
+  display: block;
+  max-width: 100%;
+  max-height: 42vh;
+  margin: 16px auto;
+  border: 7px solid #fff9e9;
+  border-radius: 5px;
+}
+.wrapped footer,
+.year-bars {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.year-bars > div {
+  display: grid;
+  text-align: center;
+  justify-items: center;
+  gap: 4px;
+  width: 8%;
+  font-variant-numeric: tabular-nums;
+}
+.year-bars meter {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 110px;
+  width: 14px;
+}
+.wrapped small {
+  color: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wrapped article:only-child {
+    animation: unfold 0.48s ease-out;
+  }
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

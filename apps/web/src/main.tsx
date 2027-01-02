@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { enqueue, sync } from "./queue.ts";
+import { Wrapped } from "./Wrapped.tsx";
 import { Places } from "./Places.tsx";
 import { Fields, metadata } from "./Fields.tsx";
 import { Reminders } from "./Reminders.tsx";
@@ -103,6 +104,14 @@ function App() {
     }
     setDetail(next);
     show("detail");
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      dialog.current?.animate(
+        [
+          { opacity: 0, transform: "translateY(60px) rotate(-5deg) scale(.8)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 480, easing: "ease-out" },
+      );
     await api(path + "/" + next.id, {});
   }
   const [filter, setFilter] = useState<string>();
@@ -1002,6 +1011,11 @@ function App() {
                   Következő cetli
                 </button>
               ) : null}
+              <Wrapped
+                key={active + ":" + current.locked + ":" + current.total}
+                collection={active}
+                load={api}
+              />
               <div className="explore">
                 {[
                   ["favorites", "Kedvencek"],

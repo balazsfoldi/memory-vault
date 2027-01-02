@@ -38,6 +38,12 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(page.getByAltText("Csatolt fénykép")).toBeVisible();
   await expect(page.getByText("Emlék elmentve.")).toBeVisible();
   await page.reload();
+  await page.getByText("Éves összefoglaló", { exact: true }).click();
+  await button("Évem megmutatása").click();
+  await expect(page.locator(".wrapped")).toContainText("1 aktív hét");
+  await button("Mutasd egyben").click();
+  await expect(page.locator(".wrapped")).toContainText("Ma kisütött");
+  await page.getByText("Éves összefoglaló", { exact: true }).click();
   await button("Ma kisütött").click();
   await button("Legyen borítókép").click();
   await expect(page.locator("img.cover")).toBeVisible();

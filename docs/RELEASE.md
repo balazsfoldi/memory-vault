@@ -29,3 +29,7 @@ MV-016–021. Chromium tested WebM byte ranges, offline capture and reconnection
 ## 1.3.0
 
 MV-022–025. Migration 011 adds personal favorites. The server filters by readable membership before selecting favorites, anniversaries, map points, random entries, people, places or tags. Locked jars omit activity weeks. Tests cover favorites, tags, random selection and sealing. Map tiles require per-view consent. Coordinates remain readable locally without loading external tiles.
+
+## 1.4.0
+
+MV-026/027. Wrapped uses event dates and current readable memberships. Counts, weeks, months, names, locations, photo totals and favorite highlights share one response across static and paged views. Ongoing years are labeled. API tests confirmed deterministic counts and sealing, Chromium exercised both presentations. Reduced-motion preferences disable reveal motion.

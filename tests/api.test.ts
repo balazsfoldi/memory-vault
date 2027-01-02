@@ -175,6 +175,13 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     1,
   );
   assert.equal((await get("/timeline?mode=random")).json().items.length, 1);
+  const stats = "/wrapped/2020?collection=" + jar.json().id;
+  const year = (await get(stats)).json();
+  assert.equal(year.count, 1);
+  assert.equal(year.months[1], 1);
+  assert.equal(year.favorites, 1);
+  assert.equal(year.weeks, 1);
+  assert.deepEqual((await get(stats)).json(), year);
   const detail = await get("/memories/" + draft.id);
   assert.equal(detail.json().body, draft.body);
   assert.equal(detail.headers["cache-control"], "no-store");
@@ -349,6 +356,7 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   );
   assert.equal((await selected()).cover, null);
   assert.deepEqual((await get(jarPath + "/weeks")).json(), []);
+  assert.equal((await get(stats)).json().count, 0);
   assert.equal((await get("/timeline?mode=favorites")).json().items.length, 0);
   assert.equal((await copy()).statusCode, 404);
   assert.equal((await get(jarPath + "/catalog")).statusCode, 404);
