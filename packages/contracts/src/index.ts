@@ -101,6 +101,7 @@ export const memory = T.Object({
 export type Entry = Static<typeof entry>;
 export type Collection = Static<typeof collection>;
 export type Memory = Static<typeof memory> & {
+  favorite?: number;
   mine?: number;
   authorLabel?: string;
   source?: string;

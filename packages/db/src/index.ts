@@ -123,7 +123,14 @@ export function open(
             "utf8",
           ),
         );
-      else if (version !== 10) throw Error("Unsupported DB version");
+      if (Number(version) < 11)
+        db.exec(
+          readFileSync(
+            new URL("../migrations/011.sql", import.meta.url),
+            "utf8",
+          ),
+        );
+      else if (version !== 11) throw Error("Unsupported DB version");
     });
   } finally {
     db.exec("PRAGMA foreign_keys=ON");

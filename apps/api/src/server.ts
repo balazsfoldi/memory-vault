@@ -66,7 +66,7 @@ export async function server(
       .header("Referrer-Policy", "no-referrer")
       .header(
         "Content-Security-Policy",
-        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:",
+        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: https://tile.openstreetmap.org",
       );
     if (req.url.startsWith("/api/")) res.header("cache-control", "no-store");
     if (
@@ -90,7 +90,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "1.2.0" } },
+    openapi: { info: { title: "Memory Vault", version: "1.3.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);
@@ -425,9 +425,42 @@ export async function server(
             .all(actor.id, actor.id, before ?? null, before ?? null, actor.id);
         },
       );
+      api.post<{ Params: { id: string }; Body: { value: boolean } }>(
+        "/memories/:id/favorite",
+        {
+          schema: {
+            params,
+            body: {
+              type: "object",
+              required: ["value"],
+              properties: { value: { type: "boolean" } },
+            },
+          },
+        },
+        async ({ params, actor, body }) => {
+          if (
+            !db
+              .prepare(
+                "select m.id from memories m join readable c on c.id=m.collection join access a on c.id=a.collection where m.deleted is null and a.user=? and m.id=?",
+              )
+              .get(actor.id, params.id)
+          )
+            return fail(404);
+          db.prepare(
+            body.value
+              ? "insert or ignore into favorites values(?,?)"
+              : "delete from favorites where user=? and memory=?",
+          ).run(actor.id, params.id);
+          return { favorite: body.value };
+        },
+      );
       for (const route of ["/timeline", "/search"]) {
         api.get<{
           Querystring: {
+            person?: string;
+            tag?: string;
+            place?: string;
+            mode?: string;
             q?: string;
             before?: string;
             collection?: string;
@@ -442,6 +475,20 @@ export async function server(
                 type: "object",
                 additionalProperties: false,
                 properties: {
+                  person: { type: "string", maxLength: 100 },
+                  tag: { type: "string", maxLength: 100 },
+                  place: { type: "string", maxLength: 200 },
+                  mode: {
+                    type: "string",
+                    enum: [
+                      "favorites",
+                      "anniversary",
+                      "random",
+                      "map",
+                      "photos",
+                      "music",
+                    ],
+                  },
                   q: { type: "string", maxLength: 120 },
                   collection: { type: "string", format: "uuid" },
                   from: { type: "string", format: "date" },
@@ -469,6 +516,40 @@ export async function server(
               where += " and m.collection=?";
               args.push(query.collection);
             }
+            if (query.mode === "favorites") {
+              where +=
+                " and exists(select 1 from favorites where user=? and memory=m.id)";
+              args.push(actor.id);
+            }
+            if (query.mode === "anniversary") {
+              const ref = new Intl.DateTimeFormat("sv-SE", {
+                timeZone: "Europe/Budapest",
+              }).format(store.clock());
+              where += " and substr(m.eventDate,6)=? and m.eventDate<?";
+              args.push(ref.slice(5), ref);
+            }
+            if (query.mode === "map")
+              where +=
+                " and json_extract(m.meta,'$.lat') is not null and json_extract(m.meta,'$.lon') is not null";
+            if (query.mode === "photos")
+              where += " and json_array_length(m.meta,'$.mediaIds')>0";
+            if (query.mode === "music")
+              where +=
+                " and (json_extract(m.meta,'$.song') is not null or json_array_length(m.meta,'$.music')>0)";
+            for (const [key, value] of [
+              ["people", query.person],
+              ["tags", query.tag],
+            ] as const)
+              if (value) {
+                where +=
+                  " and exists(select 1 from json_each(m.meta,?) j where j.value=? collate nocase)";
+                args.push("$." + key, value);
+              }
+            if (query.place) {
+              where +=
+                " and instr(lower(json_extract(m.meta,'$.place')),lower(?))>0";
+              args.push(query.place);
+            }
             if (words) {
               where +=
                 " and m.rowid in (select rowid from memories_fts where memories_fts match ?)";
@@ -476,11 +557,13 @@ export async function server(
             }
             const rows = db
               .prepare(
-                "select m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
+                "select exists(select 1 from favorites where memory=m.id and user=?) favorite,m.author=? mine,case when m.author=c.owner then 'Tulajdonos' else 'Vendég '||substr(m.author,1,6) end authorLabel,m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version,c.title as source from memories m join readable c on c.id=m.collection where " +
                   where +
-                  " order by m.eventDate desc,m.id desc limit 31",
+                  (query.mode === "random"
+                    ? " order by random() limit 1"
+                    : " order by m.eventDate desc,m.id desc limit 31"),
               )
-              .all(...args);
+              .all(actor.id, actor.id, ...args);
             const last = rows[29];
             return {
               items: rows.slice(0, 30).map(project),
@@ -504,6 +587,7 @@ export async function server(
               .get(params.id, actor.id)
           )
             return fail(404);
+          if (!allowed(actor.id, params.id)) return [];
           return db
             .prepare(
               "select distinct strftime('%G-W%V',eventDate) week from memories where collection=? and deleted is null order by week desc",
@@ -574,9 +658,9 @@ export async function server(
           if (!date || !id) return fail(400);
           const rows = db
             .prepare(
-              "select author=? mine,case when author=(select owner from collections where id=memories.collection) then 'Tulajdonos' else 'Vendég '||substr(author,1,6) end authorLabel,id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+              "select exists(select 1 from favorites where memory=memories.id and user=?) favorite,author=? mine,case when author=(select owner from collections where id=memories.collection) then 'Tulajdonos' else 'Vendég '||substr(author,1,6) end authorLabel,id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
             )
-            .all(actor.id, params.id, date, id);
+            .all(actor.id, actor.id, params.id, date, id);
           const last = rows[29];
           return {
             items: rows.slice(0, 30).map(project),

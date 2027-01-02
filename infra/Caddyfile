@@ -7,7 +7,7 @@
   header {
     X-Content-Type-Options nosniff
     Referrer-Policy no-referrer
-    Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:"
+    Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: https://tile.openstreetmap.org"
   }
   handle /api/* {
     reverse_proxy api:4000

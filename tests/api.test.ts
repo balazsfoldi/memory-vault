@@ -163,6 +163,18 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
       }
     },
   );
+  assert.equal(
+    (await post("/memories/" + draft.id + "/favorite", { value: true }))
+      .statusCode,
+    200,
+  );
+  assert.equal((await get("/timeline?mode=favorites")).json().items.length, 1);
+  assert.equal(
+    (await get("/timeline?tag=" + encodeURIComponent("ég"))).json().items
+      .length,
+    1,
+  );
+  assert.equal((await get("/timeline?mode=random")).json().items.length, 1);
   const detail = await get("/memories/" + draft.id);
   assert.equal(detail.json().body, draft.body);
   assert.equal(detail.headers["cache-control"], "no-store");
@@ -336,6 +348,8 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     200,
   );
   assert.equal((await selected()).cover, null);
+  assert.deepEqual((await get(jarPath + "/weeks")).json(), []);
+  assert.equal((await get("/timeline?mode=favorites")).json().items.length, 0);
   assert.equal((await copy()).statusCode, 404);
   assert.equal((await get(jarPath + "/catalog")).statusCode, 404);
   assert.equal((await get(bytes)).statusCode, 404);

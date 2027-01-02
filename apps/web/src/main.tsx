@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { enqueue, sync } from "./queue.ts";
+import { Places } from "./Places.tsx";
 import { Fields, metadata } from "./Fields.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { Fragment } from "react";
@@ -1001,6 +1002,31 @@ function App() {
                   Következő cetli
                 </button>
               ) : null}
+              <div className="explore">
+                {[
+                  ["favorites", "Kedvencek"],
+                  ["anniversary", "Ezen a napon"],
+                  ["random", "Lepj meg!"],
+                  ["map", "Térkép"],
+                ].map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    disabled={disabled}
+                    onClick={() => run(() => browse("mode=" + mode))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {filter === "mode=map" && (
+                <Places
+                  items={page.items}
+                  open={(m) => {
+                    setDetail(m);
+                    show("detail");
+                  }}
+                />
+              )}
               <form
                 className="filters"
                 onSubmit={(e) => {
@@ -1034,6 +1060,27 @@ function App() {
                   <select name="collection">
                     <option value="">Mindenhol</option>
                     <option value={active}>Itt</option>
+                  </select>
+                </label>
+                <label>
+                  Személy
+                  <input name="person" maxLength={100} />
+                </label>
+                <label>
+                  Címke
+                  <input name="tag" maxLength={100} />
+                </label>
+                <label>
+                  Helyszín
+                  <input name="place" maxLength={200} />
+                </label>
+                <label>
+                  Tartalom
+                  <select name="mode">
+                    <option value="">Minden típus</option>
+                    <option value="photos">Fotó vagy videó</option>
+                    <option value="music">Zene</option>
+                    <option value="favorites">Kedvencek</option>
                   </select>
                 </label>
                 <button disabled={disabled}>Idővonal és keresés</button>
@@ -1093,7 +1140,10 @@ function App() {
                           show("detail");
                         }}
                       >
-                        <time>{date(m.eventDate)}</time>
+                        <time>
+                          {m.favorite ? "★ " : ""}
+                          {date(m.eventDate)}
+                        </time>
                         {m.source && <small>{m.source}</small>}
                         {m.meta?.mediaIds?.[0] && (
                           <img
@@ -1253,6 +1303,38 @@ function App() {
               }}
             >
               <p>{detail.authorLabel}</p>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() =>
+                  run(async () => {
+                    await api("/memories/" + detail.id + "/favorite", {
+                      value: !detail.favorite,
+                    });
+                    setDetail({ ...detail, favorite: detail.favorite ? 0 : 1 });
+                    if (filter !== undefined) await browse(filter);
+                    else await select(active);
+                  })
+                }
+              >
+                {detail.favorite
+                  ? "★ Kivétel a kedvencekből"
+                  : "☆ Kedvencekhez"}
+              </button>
+              {detail.meta?.people?.map((p) => (
+                <button
+                  type="button"
+                  key={p}
+                  onClick={() =>
+                    run(async () => {
+                      dialog.current?.close();
+                      await browse("person=" + encodeURIComponent(p));
+                    })
+                  }
+                >
+                  {p} emlékei
+                </button>
+              ))}
               {detail.meta?.mediaIds?.map((id) => (
                 <div key={id}>
                   <Player id={id} />
