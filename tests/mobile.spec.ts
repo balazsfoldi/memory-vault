@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 test("Mobile installable shell, capture, reload, logout", async ({
   page,
   context,
+  browser,
 }) => {
   await page.goto("/");
   const button = (name: string) => page.getByRole("button", { name });
@@ -12,6 +13,22 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await page.getByLabel("Az üveg neve").fill("Téli üveg");
   await button("Üveg létrehozása").click();
   await expect(page.getByRole("heading", { name: "Téli üveg" })).toBeVisible();
+  await page.getByText("Megosztás és tagok").click();
+  await button("Megtekintő meghívása").click();
+  const guest = await browser.newPage();
+  await guest.goto(await page.getByLabel("Meghívólink").inputValue());
+  await guest.getByLabel("E-mail-cím").fill("viewer@example.invalid");
+  await guest.getByLabel("Jelszó", { exact: true }).fill("synthetic-test-only");
+  await guest.getByRole("button", { name: "Meghívó elfogadása" }).click();
+  await expect(guest.getByRole("heading", { name: "Téli üveg" })).toBeVisible();
+  await expect(guest.getByRole("button", { name: "Új emlék" })).toBeDisabled();
+  await button("Visszavonás").click();
+  await expect(page.getByText("Függő meghívás", { exact: false })).toHaveCount(
+    0,
+  );
+  await guest.reload();
+  await expect(guest.getByText("Nincs elérhető közös üveg.")).toBeVisible();
+  await guest.close();
   await button("Új emlék").click();
   await page.getByLabel("Mi történt?").fill("Ma kisütött a nap.");
   await page

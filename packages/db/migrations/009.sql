@@ -1,0 +1,11 @@
+CREATE TABLE accounts(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'OWNER' CHECK(role IN ('OWNER','GUEST')));
+INSERT INTO accounts(id,email,password) SELECT id,email,password FROM users;
+CREATE UNIQUE INDEX one_owner ON accounts(role) WHERE role='OWNER';
+DROP TABLE users;
+ALTER TABLE accounts RENAME TO users;
+CREATE TABLE members(id TEXT UNIQUE NOT NULL,collection TEXT REFERENCES collections(id) ON DELETE CASCADE,user TEXT REFERENCES users(id),role TEXT NOT NULL CHECK(role IN ('EDITOR','VIEWER')),PRIMARY KEY(collection,user));
+CREATE TABLE invites(id TEXT PRIMARY KEY,collection TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,role TEXT NOT NULL CHECK(role IN ('EDITOR','VIEWER')),digest TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL);
+CREATE VIEW access AS SELECT id AS collection,owner AS user,'OWNER' AS role FROM collections UNION ALL SELECT collection,user,role FROM members;
+CREATE INDEX member_lookup ON members(user,collection);
+CREATE INDEX live_timeline ON memories(collection,eventDate,id) WHERE deleted IS NULL;
+PRAGMA user_version=9;

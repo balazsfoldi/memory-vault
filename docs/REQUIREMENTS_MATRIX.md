@@ -65,3 +65,5 @@ The API integration test covers owner bootstrap, session rotation, negative writ
 | T22 | MV-008.01|Full disk yields clear error and consistent DB |
 
 T17 (1.0.1) — tests/backup.test.ts checks the verification marker, collision failure, invalid key and session clearing. External disk recovery remains open.
+
+1.1.0 — MV-014/015, T03. Migration 009 rebuilds accounts inside a write transaction and checks retained credentials, integrity and references. Owners can issue 48-hour single-use viewer or editor links in the sharing panel. Open links signed out. Guests only see shared jars. API tests cover expiry, replay, viewer write denial and removal. Two browser contexts verified revocation across acceptance. Roll back with the pre-upgrade snapshot and matching application.

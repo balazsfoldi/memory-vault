@@ -44,7 +44,7 @@ export async function owner(
     if (reset) {
       if (
         !db
-          .prepare("update users set password=? where email=?")
+          .prepare("update users set password=? where email=? and role='OWNER'")
           .run(hash, email).changes
       )
         throw Error("Nincs ilyen tulajdonos.");

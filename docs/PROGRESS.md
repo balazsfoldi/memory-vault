@@ -65,3 +65,7 @@ Local lint, type checking, production build, four Node tests and mobile Chromium
 ## 1.0.1
 
 MV-012 / T17 adds an isolated drill per CLI backup, a free-space guard and a 36-hour status warning. Local lint, build, Node tests and Chromium passed. Xiaomi access confirmed by owner. Owner selected same-drive storage with separate key and no automatic pruning. Independent recovery remains open.
+
+## 1.1.0
+
+MV-014/015, T03. Migration 009 rebuilds accounts inside a write transaction and checks retained credentials, integrity and references. Owners can issue 48-hour single-use viewer or editor links in the sharing panel. Open links signed out. Guests only see shared jars. API tests cover expiry, replay, viewer write denial and removal. Two browser contexts verified revocation across acceptance. Roll back with the pre-upgrade snapshot and matching application.

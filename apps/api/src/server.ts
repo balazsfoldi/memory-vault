@@ -1,3 +1,4 @@
+import { invitations, sharing } from "./sharing.ts";
 import Fastify from "fastify";
 import rate from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -87,9 +88,10 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "1.0.1" } },
+    openapi: { info: { title: "Memory Vault", version: "1.1.0" } },
   });
   await app.register(rate, { global: false });
+  invitations(app, store);
   app.get(prefix + "/health/live", async () => ({ ok: true }));
   app.get(prefix + "/health/ready", async (_, res) =>
     db.prepare("select 1 from users limit 1").get()
@@ -151,7 +153,7 @@ export async function server(
           "";
         const row = db
           .prepare(
-            "select user,email from sessions join users on users.id=sessions.user where hash=? and expires>?",
+            "select user,email,role from sessions join users on users.id=sessions.user where hash=? and expires>?",
           )
           .get(sha(token), Date.now());
         if (!row) return fail(401);
@@ -162,6 +164,29 @@ export async function server(
           req.headers["x-csrf-token"] !== csrf
         )
           fail(403);
+        if (row.role === "GUEST") {
+          const route = req.routeOptions.url;
+          if (
+            route === prefix + "/export.zip" ||
+            (route === prefix + "/collections" && req.method === "POST")
+          )
+            fail(403);
+          if (
+            req.method === "POST" &&
+            (route === prefix + "/collections/:id/memories" ||
+              route === prefix + "/collections/:id/media")
+          ) {
+            const id = (req.params as { id: string }).id;
+            if (
+              db
+                .prepare(
+                  "select role from members where collection=? and user=?",
+                )
+                .get(id, row.user!)?.role === "VIEWER"
+            )
+              fail(403);
+          }
+        }
         req.actor = {
           id: String(row.user),
           email: String(row.email),
@@ -169,6 +194,7 @@ export async function server(
           hash: sha(token),
         };
       });
+      sharing(api, store);
       api.post<{ Body: { current: string; password: string } }>(
         "/auth/password",
         {
@@ -288,6 +314,8 @@ export async function server(
       );
       api.get("/auth/me", async ({ actor }) => ({
         email: actor.email,
+        role: db.prepare("select role from users where id=?").get(actor.id)
+          ?.role,
         csrf: actor.csrf,
       }));
       api.post("/auth/logout", async ({ actor }, res) => {
@@ -388,9 +416,9 @@ export async function server(
             return fail(400);
           return db
             .prepare(
-              "select id,title,type,archived,revealAt,color,description,(select p.id from media p join memories m on p.memory=m.id join readable r on r.id=m.collection where r.id=c.id and p.id=c.cover and m.deleted is null) as cover,coalesce(revealAt>vault_now(),0) locked,(archived or coalesce(startsAt>vault_now(),0) or coalesce(endsAt<=vault_now(),0)) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where removed is null and owner=? and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and owner=? and lock_mode='OPEN')) order by rowid desc limit 30",
+              "select (select role from access where collection=c.id and user=?) role,id,title,type,archived,revealAt,color,description,(select p.id from media p join memories m on p.memory=m.id join readable r on r.id=m.collection where r.id=c.id and p.id=c.cover and m.deleted is null) as cover,coalesce(revealAt>vault_now(),0) locked,(archived or coalesce(startsAt>vault_now(),0) or coalesce(endsAt<=vault_now(),0)) closed,(select count(*) from memories m where m.collection=c.id and m.deleted is null) total from collections c where removed is null and id in (select collection from access where user=?) and lock_mode='OPEN' and (? is null or c.rowid<(select rowid from collections where id=? and id in (select collection from access where user=?) and lock_mode='OPEN')) order by rowid desc limit 30",
             )
-            .all(actor.id, before ?? null, before ?? null, actor.id);
+            .all(actor.id, actor.id, before ?? null, before ?? null, actor.id);
         },
       );
       for (const route of ["/timeline", "/search"]) {
@@ -432,7 +460,7 @@ export async function server(
               query.to || "9999-12-31",
             ];
             let where =
-              "c.owner=? and c.lock_mode='OPEN' and m.deleted is null and (m.eventDate,m.id)<(?,?) and m.eventDate between ? and ?";
+              "c.id in (select collection from access where user=?) and c.lock_mode='OPEN' and m.deleted is null and (m.eventDate,m.id)<(?,?) and m.eventDate between ? and ?";
             if (query.collection) {
               where += " and m.collection=?";
               args.push(query.collection);
@@ -467,7 +495,7 @@ export async function server(
           if (
             !db
               .prepare(
-                "select id from collections where removed is null and id=? and owner=?",
+                "select id from collections where removed is null and id=? and id in (select collection from access where user=?)",
               )
               .get(params.id, actor.id)
           )
@@ -528,7 +556,7 @@ export async function server(
             if (
               !db
                 .prepare(
-                  "select id from collections where removed is null and id=? and owner=?",
+                  "select id from collections where removed is null and id=? and id in (select collection from access where user=?)",
                 )
                 .get(params.id, actor.id)
             )
@@ -542,9 +570,9 @@ export async function server(
           if (!date || !id) return fail(400);
           const rows = db
             .prepare(
-              "select id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
+              "select author=? mine,case when author=(select owner from collections where id=memories.collection) then 'Tulajdonos' else 'Vendég '||substr(author,1,6) end authorLabel,id,collection,meta,body,eventDate,createdAt,version from memories where deleted is null and collection=? and (eventDate,id)<(?,?) order by eventDate desc,id desc limit 31",
             )
-            .all(params.id, date, id);
+            .all(actor.id, params.id, date, id);
           const last = rows[29];
           return {
             items: rows.slice(0, 30).map(project),
@@ -559,7 +587,7 @@ export async function server(
         async ({ actor, params }) => {
           const row = db
             .prepare(
-              "select m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.owner=? and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
+              "select m.id,m.collection,m.meta,m.body,m.eventDate,m.createdAt,m.version from memories m join readable c on m.collection=c.id where c.id in (select collection from access where user=?) and c.lock_mode='OPEN' and m.deleted is null and m.id=?",
             )
             .get(actor.id, params.id);
           return row ? project(row) : fail(404);
@@ -608,9 +636,9 @@ export async function server(
             atomic(() => {
               const row = db
                 .prepare(
-                  "select collection,version,deleted,meta from memories where id=? and author=?",
+                  "select collection,version,deleted,meta from memories where id=? and (author=? or (? and collection in(select id from collections where owner=?))) and collection in (select collection from access where user=? and role!='VIEWER')",
                 )
-                .get(params.id, actor.id);
+                .get(params.id, actor.id, edit ? 0 : 1, actor.id, actor.id);
               if (
                 !row ||
                 !allowed(actor.id, String(row.collection)) ||
@@ -664,7 +692,7 @@ export async function server(
           const result = atomic(() => {
             const destination = db
               .prepare(
-                "select endsAt from collections where removed is null and archived=0 and (startsAt is null or startsAt<=vault_now()) and id=? and owner=? and lock_mode='OPEN'",
+                "select endsAt from collections where removed is null and archived=0 and (startsAt is null or startsAt<=vault_now()) and id=? and id in (select collection from access where user=? and role!='VIEWER') and lock_mode='OPEN'",
               )
               .get(params.id, actor.id);
             if (!destination) return fail(404);

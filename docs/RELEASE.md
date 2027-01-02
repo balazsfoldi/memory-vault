@@ -17,3 +17,7 @@ On failure, stop writes. Restore the complete compatible pre-upgrade data direct
 ## Remaining release gates
 
 Verify installation and restart on physical phones, target Pi performance, disk-full behavior and encrypted off-host restoration with an independent key copy. Validate the retention schedule and notifications with the operator. Run cross-browser accessibility and image security checks. The current implementation uses API cleanup and in-app reminder evaluation instead of a separate worker. ZIP generation is synchronous per request. Photo staging uses individual binary requests.
+
+## 1.1.0
+
+MV-014/015, T03. Migration 009 rebuilds accounts inside a write transaction and checks retained credentials, integrity and references. Owners can issue 48-hour single-use viewer or editor links in the sharing panel. Open links signed out. Guests only see shared jars. API tests cover expiry, replay, viewer write denial and removal. Two browser contexts verified revocation across acceptance. Roll back with the pre-upgrade snapshot and matching application.

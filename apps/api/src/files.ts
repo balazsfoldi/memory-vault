@@ -37,7 +37,13 @@ export function files(api: FastifyInstance, store: Store) {
   const fail = (statusCode: number): never => {
     throw Object.assign(Error(), { statusCode });
   };
-  api.get("/storage", async () => {
+  api.get("/storage", async ({ actor }) => {
+    if (
+      !db
+        .prepare("select id from users where id=? and role='OWNER'")
+        .get(actor.id)
+    )
+      return fail(403);
     const { readFile } = await import("node:fs/promises");
     const path = store.db.location();
     const last = path
@@ -67,7 +73,7 @@ export function files(api: FastifyInstance, store: Store) {
       const writable = () =>
         db
           .prepare(
-            "select id from collections where archived=0 and removed is null and (startsAt is null or startsAt<=vault_now()) and id=? and owner=? and (endsAt is null or endsAt>vault_now())",
+            "select id from collections where archived=0 and removed is null and (startsAt is null or startsAt<=vault_now()) and id=? and id in (select collection from access where user=? and role!='VIEWER') and (endsAt is null or endsAt>vault_now())",
           )
           .get(params.id, actor.id);
       if (!writable()) return fail(404);
@@ -131,7 +137,7 @@ export function files(api: FastifyInstance, store: Store) {
     api.get<Path>("/media/:id/" + suffix, async ({ actor, params }, res) => {
       const row = db
         .prepare(
-          "select p.id,p.mime from media p join memories m on m.id=p.memory join readable c on c.id=m.collection where p.id=? and c.owner=? and p.collection=c.id and m.deleted is null",
+          "select p.id,p.mime from media p join memories m on m.id=p.memory join readable c on c.id=m.collection where p.id=? and c.id in (select collection from access where user=?) and p.collection=c.id and m.deleted is null",
         )
         .get(params.id, actor.id);
       if (!row) return fail(404);

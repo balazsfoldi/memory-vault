@@ -77,6 +77,7 @@ export const collection = T.Object({
   id: uuid,
   title: T.String(),
   type: T.Union([T.Literal("ARCHIVE"), T.Literal("JAR")]),
+  role: T.Optional(T.String()),
   total: T.Integer(),
   cover: T.Optional(T.Union([uuid, T.Null()])),
   color: T.Optional(T.String()),
@@ -100,6 +101,8 @@ export const memory = T.Object({
 export type Entry = Static<typeof entry>;
 export type Collection = Static<typeof collection>;
 export type Memory = Static<typeof memory> & {
+  mine?: number;
+  authorLabel?: string;
   source?: string;
   collection?: string;
 };

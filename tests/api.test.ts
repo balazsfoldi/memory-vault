@@ -93,6 +93,76 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   assert.deepEqual(saved.json(), (await post(url, draft)).json());
   assert.equal((await post(url, { ...draft, body: "más" })).statusCode, 409);
   assert.equal((await get(url)).json().items.length, 1);
+  await t.test(
+    "T03 viewer and editor access, single-use invitations and revocation",
+    async () => {
+      const path = "/collections/" + jar.json().id + "/members";
+      const address = "guest@example.invalid";
+      const accept = (token: string) =>
+        app.inject({
+          method: "POST",
+          url: prefix + "/invitations/accept",
+          headers: { origin },
+          payload: { email: address, password, token },
+        });
+      const expired = (await post(path, { role: "VIEWER" })).json().token;
+      now += 172800001;
+      assert.equal((await accept(expired)).statusCode, 404);
+      now -= 172800001;
+      for (const role of ["VIEWER", "EDITOR"]) {
+        const invite = await post(path, { role });
+        assert.equal(invite.statusCode, 200);
+        const token = invite.json().token;
+        assert.equal((await accept(token)).statusCode, 200);
+        assert.equal((await accept(token)).statusCode, 404);
+        const auth = await app.inject({
+          method: "POST",
+          url: prefix + "/auth/login",
+          headers: { origin },
+          payload: { email: address, password },
+        });
+        const guest = {
+          ...headers,
+          cookie: String(auth.headers["set-cookie"]).split(";")[0]!,
+          "x-csrf-token": auth.json().csrf,
+        };
+        const read = (route: string) =>
+          app.inject({ url: prefix + route, headers: guest });
+        assert.equal((await read("/collections")).json().length, 1);
+        assert.equal((await read("/export.zip")).statusCode, 403);
+        assert.equal((await read("/storage")).statusCode, 403);
+        assert.equal((await read(url)).json().items.length, 1);
+        const id = randomUUID();
+        const write = await app.inject({
+          method: "POST",
+          url: prefix + url,
+          headers: guest,
+          payload: { ...draft, id },
+        });
+        assert.equal(write.statusCode, role === "EDITOR" ? 201 : 403);
+        assert.equal(
+          !!store.db.prepare("select id from memories where id=?").get(id),
+          role === "EDITOR",
+        );
+        const member = (await get(path))
+          .json()
+          .find((m: { label: string }) => m.label === address);
+        assert.equal(
+          (
+            await app.inject({
+              method: "DELETE",
+              url: prefix + path + "/" + member.id,
+              headers,
+            })
+          ).statusCode,
+          200,
+        );
+        assert.equal((await read(url)).statusCode, 404);
+        assert.equal((await read("/memories/" + draft.id)).statusCode, 404);
+        store.db.prepare("delete from memories where id=?").run(id);
+      }
+    },
+  );
   const detail = await get("/memories/" + draft.id);
   assert.equal(detail.json().body, draft.body);
   assert.equal(detail.headers["cache-control"], "no-store");
