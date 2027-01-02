@@ -38,6 +38,15 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(page.getByAltText("Csatolt fénykép")).toBeVisible();
   await expect(page.getByText("Emlék elmentve.")).toBeVisible();
   await page.reload();
+  await expect(
+    page.getByRole("img", { name: "1 emlék az üvegben" }),
+  ).toBeVisible();
+  await page.getByLabel("Megjelenés", { exact: true }).click();
+  await page.getByLabel("Színmód").selectOption("dark");
+  await page.getByLabel("Évszak").selectOption("3");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByLabel("Megjelenés", { exact: true }).click();
+  await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   await page.getByText("Éves összefoglaló", { exact: true }).click();
   await button("Évem megmutatása").click();
   await expect(page.locator(".wrapped")).toContainText("1 aktív hét");

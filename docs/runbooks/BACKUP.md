@@ -13,3 +13,5 @@ With Node 24 run `BACKUP_KEY_FILE=$HOME/vault-key node scripts/backup.ts restore
 ## 1.0.1 daily verification
 
 The CLI reserves space for recovery, serializes daily runs with flock and restores each new encrypted file into a private temporary directory. It clears sessions in the restored copy and removes the drill directory. The owner sees a warning on reload if verification failed or is older than 36 hours. Check the scheduler log if no fresh marker appears. The local schedule keeps every snapshot until manual review. On a single SSD protect the separate key file and plan independent encrypted replication. Neither local snapshots nor the drill protect against loss of that drive.
+
+The approved single-drive deployment uses a private snapshot directory, a separate 32-byte key file and a stable symlink to the current source for cron. Keep encrypted copies and an independent key copy on separate hardware. The timestamp marker confirms the isolated extraction and integrity check, not an off-host backup or a successful device login. Review disk consumption regularly.

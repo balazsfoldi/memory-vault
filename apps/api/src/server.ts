@@ -91,7 +91,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "1.4.0" } },
+    openapi: { info: { title: "Memory Vault", version: "2.0.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);

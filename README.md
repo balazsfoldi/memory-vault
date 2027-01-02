@@ -3,7 +3,15 @@ A private, self-hosted digital memory archive and happiness jar for preserving l
 
 ## Status
 
-Version 1.0.0. Review [target-device checks](docs/RELEASE.md) before upgrading. A single owner can keep a private archive, collect photos and notes in timed jars, browse a searchable timeline, set in-app reminders and export readable memories. Installation caches the shell only.
+Version 2.0.0 supports an owner and invited viewers and editors. Keep a private archive, share timed jars, attach photos and videos, explore favorites and annual stories, and import or export readable memories. The offline shell excludes private responses. Pending offline submissions live in account-scoped IndexedDB until synchronization. Do not clear browser data with pending submissions.
+
+## Rövid útmutató
+
+- A fejléc ◐ gombjánál állítható be a színmód és az évszak. Az üveg színe és borítóképe gyűjteményenként választható.
+- A Megosztás és tagok panelen létrehozott linket a vendég kijelentkezve nyissa meg. A link 48 óráig, egy alkalommal használható. A megosztáshoz a vendégnek is el kell érnie a szervert.
+- Az Éves összefoglaló az esemény dátuma szerint számol. A kedvenceket a részleteknél jelölheted meg. A térkép csak külön kérésre tölt be külső csempéket.
+- Kapcsolat nélkül a már megnyitott üvegbe menthetsz. Várd meg a szinkronizálást a böngésző adatainak törlése előtt.
+- A ZIP-import az olvasható emlékek másolatait egyetlen új privát üvegbe helyezi. A tömörített és kibontott méret is legfeljebb 64 MiB. Teljes helyreállításhoz a titkosított mentést használd.
 
 Read the [release checklist](docs/RELEASE.md), [Pi upgrade instructions](docs/runbooks/PI.md) and [backup procedures](docs/runbooks/BACKUP.md) before upgrading. Keep originals separately until your own restore drill passes.
 

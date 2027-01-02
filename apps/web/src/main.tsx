@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { enqueue, sync } from "./queue.ts";
+import { Jar, Appearance, applyTheme } from "./Jar.tsx";
 import { Wrapped } from "./Wrapped.tsx";
 import { Places } from "./Places.tsx";
 import { Fields, metadata } from "./Fields.tsx";
@@ -31,7 +32,12 @@ const brand = (
     Memory Vault
   </div>
 );
-const art = <img className="art" src="/jar.svg" alt="" />;
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener(
+  "change",
+  applyTheme,
+);
+const art = <Jar total={19} />;
 function Player({ id }: { id: string }) {
   const url = "/api/v1/media/" + id + "/content";
   const [video, setVideo] = useState(false);
@@ -402,8 +408,11 @@ function App() {
       <header>
         {brand}
         <div className="actions">
+          <Appearance />
           <button
             className="install"
+            aria-label="Telepítés"
+            title="Telepítés"
             onClick={() => {
               if (install) {
                 void install.prompt();
@@ -411,7 +420,8 @@ function App() {
               } else show("install");
             }}
           >
-            ↓ Telepítés
+            <span aria-hidden="true">↓</span>
+            <span className="install-text"> Telepítés</span>
           </button>
           {user && (
             <button
@@ -537,7 +547,7 @@ function App() {
             <>
               <section
                 className="hero"
-                style={{ borderLeft: "6px solid " + current.color }}
+                style={{ borderBottomColor: current.color }}
               >
                 <div>
                   <div className="eyebrow">
@@ -550,7 +560,15 @@ function App() {
                       : "Csak neked"}
                   </div>
                   <h1>{current.title}</h1>
-                  <p>{current.description}</p>
+                  {current.description && <p>{current.description}</p>}
+                  <p className="totals">
+                    {current.total} emlék
+                    {current.role === "EDITOR"
+                      ? " · Szerkesztő"
+                      : current.role === "VIEWER"
+                        ? " · Megtekintő"
+                        : ""}
+                  </p>
                   {current.locked && current.revealAt ? (
                     <p>
                       Felbontás:{" "}
@@ -593,7 +611,11 @@ function App() {
                     alt=""
                   />
                 ) : (
-                  art
+                  <Jar
+                    total={current.total}
+                    color={current.color ?? "#306455"}
+                    locked={!!current.locked}
+                  />
                 )}
               </section>
               <div role="status">{notice}</div>
@@ -608,414 +630,429 @@ function App() {
                   helyét.
                 </p>
               )}
-              {current.role === "OWNER" && (
-                <>
-                  {current.type === "JAR" && (
-                    <details
-                      key={active}
-                      onToggle={(e) => {
-                        if (e.currentTarget.open)
-                          void run(async () =>
-                            setMembers(
-                              await api("/collections/" + active + "/members"),
-                            ),
-                          );
-                      }}
-                    >
-                      <summary>Megosztás és tagok</summary>
-                      <p>
-                        A link 48 óráig érvényes, és egyetlen fiókhoz
-                        használható. Csak a meghívottnak küldd el.
-                      </p>
-                      {["VIEWER", "EDITOR"].map((role) => (
-                        <button
-                          key={role}
-                          disabled={disabled}
-                          onClick={() =>
-                            run(async () => {
-                              const path =
-                                "/collections/" + active + "/members";
-                              const result = await api<{ token: string }>(
-                                path,
-                                { role },
-                              );
-                              setLink(
-                                location.origin + "/#invite=" + result.token,
-                              );
-                              setMembers(await api(path));
-                            })
-                          }
-                        >
-                          {role === "VIEWER"
-                            ? "Megtekintő meghívása"
-                            : "Szerkesztő meghívása"}
-                        </button>
-                      ))}
-                      {link && (
-                        <label>
-                          Meghívólink
-                          <input
-                            readOnly
-                            value={link}
-                            onFocus={(e) => e.target.select()}
-                          />
+              <div className="tools" key={active}>
+                {current.role === "OWNER" && (
+                  <>
+                    {current.type === "JAR" && (
+                      <details
+                        key={active}
+                        onToggle={(e) => {
+                          if (e.currentTarget.open)
+                            void run(async () =>
+                              setMembers(
+                                await api(
+                                  "/collections/" + active + "/members",
+                                ),
+                              ),
+                            );
+                        }}
+                      >
+                        <summary>Megosztás és tagok</summary>
+                        <p>
+                          A link 48 óráig érvényes, és egyetlen fiókhoz
+                          használható. Csak a meghívottnak küldd el.
+                        </p>
+                        {["VIEWER", "EDITOR"].map((role) => (
                           <button
-                            onClick={() =>
-                              run(async () => {
-                                await navigator.clipboard.writeText(link);
-                                setNotice("Link másolva.");
-                              })
-                            }
-                          >
-                            Link másolása
-                          </button>
-                        </label>
-                      )}
-                      {members.map((m) => (
-                        <p key={m.id}>
-                          {m.label} ·{" "}
-                          {m.role === "VIEWER" ? "Megtekintő" : "Szerkesztő"}{" "}
-                          <button
+                            key={role}
                             disabled={disabled}
                             onClick={() =>
                               run(async () => {
                                 const path =
                                   "/collections/" + active + "/members";
-                                await api(
-                                  path + "/" + m.id,
-                                  {},
-                                  undefined,
-                                  "DELETE",
+                                const result = await api<{ token: string }>(
+                                  path,
+                                  { role },
                                 );
-                                setLink("");
+                                setLink(
+                                  location.origin + "/#invite=" + result.token,
+                                );
                                 setMembers(await api(path));
                               })
                             }
                           >
-                            Visszavonás
+                            {role === "VIEWER"
+                              ? "Megtekintő meghívása"
+                              : "Szerkesztő meghívása"}
                           </button>
+                        ))}
+                        {link && (
+                          <label>
+                            Meghívólink
+                            <input
+                              readOnly
+                              value={link}
+                              onFocus={(e) => e.target.select()}
+                            />
+                            <button
+                              onClick={() =>
+                                run(async () => {
+                                  await navigator.clipboard.writeText(link);
+                                  setNotice("Link másolva.");
+                                })
+                              }
+                            >
+                              Link másolása
+                            </button>
+                          </label>
+                        )}
+                        {members.map((m) => (
+                          <p key={m.id}>
+                            {m.label} ·{" "}
+                            {m.role === "VIEWER" ? "Megtekintő" : "Szerkesztő"}{" "}
+                            <button
+                              disabled={disabled}
+                              onClick={() =>
+                                run(async () => {
+                                  const path =
+                                    "/collections/" + active + "/members";
+                                  await api(
+                                    path + "/" + m.id,
+                                    {},
+                                    undefined,
+                                    "DELETE",
+                                  );
+                                  setLink("");
+                                  setMembers(await api(path));
+                                })
+                              }
+                            >
+                              Visszavonás
+                            </button>
+                          </p>
+                        ))}
+                      </details>
+                    )}
+                    <Reminders api={api} id={active} />
+                    <details>
+                      <summary>Adatkezelés</summary>
+                      {storage && (
+                        <p>
+                          Szabad tárhely:{" "}
+                          {storage.freeMiB.toLocaleString("hu-HU")} MiB ·
+                          Mentés:{" "}
+                          {storage.verified
+                            ? "ellenőrizve"
+                            : "ellenőrzés szükséges"}
                         </p>
-                      ))}
-                    </details>
-                  )}
-                  <Reminders api={api} id={active} />
-                  <details>
-                    <summary>Adatkezelés</summary>
-                    {storage && (
-                      <p>
-                        Szabad tárhely:{" "}
-                        {storage.freeMiB.toLocaleString("hu-HU")} MiB · Mentés:{" "}
-                        {storage.verified
-                          ? "ellenőrizve"
-                          : "ellenőrzés szükséges"}
-                      </p>
-                    )}
-                    {!current.archived && (
-                      <form
-                        key={active}
-                        className="filters"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const f = new FormData(e.currentTarget);
-                          void run(async () => {
-                            await api(
-                              "/collections/" + active,
-                              Object.fromEntries(f),
-                              undefined,
-                              "PATCH",
-                            );
-                            await load(active);
-                            setNotice("A gyűjtemény frissült.");
-                          });
-                        }}
-                      >
-                        <label>
-                          Gyűjtemény neve
-                          <input
-                            name="title"
-                            defaultValue={current.title}
-                            required
-                            maxLength={80}
-                          />
-                        </label>
-                        <label>
-                          Leírás
-                          <input
-                            name="description"
-                            defaultValue={current.description}
-                            maxLength={1000}
-                          />
-                        </label>
-                        <label>
-                          Szín
-                          <input
-                            type="color"
-                            name="color"
-                            defaultValue={current.color}
-                          />
-                        </label>
-                        <button disabled={disabled}>Adatok mentése</button>
-                      </form>
-                    )}
-                    {current.type === "JAR" && (
-                      <div className="actions">
-                        {!current.archived ? (
+                      )}
+                      {!current.archived && (
+                        <form
+                          key={active}
+                          className="filters"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const f = new FormData(e.currentTarget);
+                            void run(async () => {
+                              await api(
+                                "/collections/" + active,
+                                Object.fromEntries(f),
+                                undefined,
+                                "PATCH",
+                              );
+                              await load(active);
+                              setNotice("A gyűjtemény frissült.");
+                            });
+                          }}
+                        >
+                          <label>
+                            Gyűjtemény neve
+                            <input
+                              name="title"
+                              defaultValue={current.title}
+                              required
+                              maxLength={80}
+                            />
+                          </label>
+                          <label>
+                            Leírás
+                            <input
+                              name="description"
+                              defaultValue={current.description}
+                              maxLength={1000}
+                            />
+                          </label>
+                          <label>
+                            Szín
+                            <input
+                              type="color"
+                              name="color"
+                              defaultValue={current.color}
+                            />
+                          </label>
+                          <button disabled={disabled}>Adatok mentése</button>
+                        </form>
+                      )}
+                      {current.type === "JAR" && (
+                        <div className="actions">
+                          {!current.archived ? (
+                            <button
+                              disabled={disabled}
+                              onClick={() => {
+                                if (
+                                  confirm(
+                                    "Az archiválás végleg írásvédetté teszi az üveget. Folytatod?",
+                                  )
+                                )
+                                  void run(async () => {
+                                    await api(
+                                      "/collections/" + active + "/archive",
+                                      {
+                                        confirm: true,
+                                      },
+                                    );
+                                    await load(active);
+                                  });
+                              }}
+                            >
+                              Archiválás
+                            </button>
+                          ) : (
+                            <span>Archiválva</span>
+                          )}
                           <button
                             disabled={disabled}
                             onClick={() => {
                               if (
                                 confirm(
-                                  "Az archiválás végleg írásvédetté teszi az üveget. Folytatod?",
+                                  "Az egész üveg a lomtárba kerül, majd 30 nap után végleg törlődik. Folytatod?",
                                 )
                               )
                                 void run(async () => {
                                   await api(
-                                    "/collections/" + active + "/archive",
+                                    "/collections/" + active + "/delete",
                                     {
                                       confirm: true,
                                     },
                                   );
+                                  setPage({ items: [], next: null });
+                                  await load();
+                                });
+                            }}
+                          >
+                            Üveg törlése
+                          </button>
+                        </div>
+                      )}
+                      <details>
+                        <summary>Fiókbiztonság</summary>
+                        <button
+                          disabled={disabled}
+                          onClick={() =>
+                            run(async () => {
+                              await api("/auth/revoke", {});
+                              setNotice("A többi eszköz kijelentkezett.");
+                            })
+                          }
+                        >
+                          Más eszközök kijelentkeztetése
+                        </button>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const f = new FormData(e.currentTarget);
+                            void run(async () => {
+                              await api("/auth/password", {
+                                current: f.get("current"),
+                                password: f.get("password"),
+                              });
+                              clear();
+                            });
+                          }}
+                        >
+                          <label>
+                            Jelenlegi jelszó
+                            <input
+                              name="current"
+                              type="password"
+                              autoComplete="current-password"
+                              required
+                            />
+                          </label>
+                          <label>
+                            Új jelszó
+                            <input
+                              name="password"
+                              type="password"
+                              autoComplete="new-password"
+                              minLength={12}
+                              required
+                            />
+                          </label>
+                          <button disabled={disabled}>
+                            Jelszócsere és kijelentkezés
+                          </button>
+                        </form>
+                      </details>
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            if (
+                              !confirm(
+                                "Engedélyezed a böngésző külső értesítési szolgáltatását? A jelzés nem tartalmaz emléket.",
+                              )
+                            )
+                              return;
+                            if (
+                              !("PushManager" in window) ||
+                              (await Notification.requestPermission()) !==
+                                "granted"
+                            )
+                              throw Error(
+                                "Az alkalmazáson belüli emlékeztető továbbra is használható.",
+                              );
+                            const { key } = await api<{ key: string }>(
+                              "/push/key",
+                            );
+                            const manager = (
+                              await navigator.serviceWorker.ready
+                            ).pushManager;
+                            const sub =
+                              (await manager.getSubscription()) ||
+                              (await manager.subscribe({
+                                userVisibleOnly: true,
+                                applicationServerKey: key,
+                              }));
+                            await api("/push", sub.toJSON());
+                            setNotice("Értesítések engedélyezve.");
+                          })
+                        }
+                      >
+                        Böngészős értesítések engedélyezése
+                      </button>
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            const sub = await (
+                              await navigator.serviceWorker.ready
+                            ).pushManager.getSubscription();
+                            if (sub) {
+                              await api(
+                                "/push",
+                                { endpoint: sub.endpoint },
+                                undefined,
+                                "DELETE",
+                              );
+                              await sub.unsubscribe();
+                            }
+                            setNotice("Értesítések kikapcsolva.");
+                          })
+                        }
+                      >
+                        Értesítések kikapcsolása
+                      </button>
+                      <label>
+                        ZIP-import új privát üvegbe (64 MiB)
+                        <input
+                          type="file"
+                          accept=".zip"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            void run(async () => {
+                              const send = async (path: string) => {
+                                const r = await fetch("/api/v1/import" + path, {
+                                  method: "POST",
+                                  body: file,
+                                  headers: {
+                                    "content-type": "application/zip",
+                                    "x-csrf-token": user.csrf,
+                                  },
+                                });
+                                if (!r.ok)
+                                  throw Error(
+                                    "Hibás vagy túl nagy archívum. Ellenőrizd az exportot.",
+                                  );
+                                return r.json();
+                              };
+                              const info = await send("");
+                              if (
+                                confirm(
+                                  info.count +
+                                    " emlék és " +
+                                    info.media +
+                                    " fájl másolása egy új üvegbe? Az ismételt import másolatokat hoz létre.",
+                                )
+                              ) {
+                                const result = await send(
+                                  "?commit=" + info.digest,
+                                );
+                                await load(result.collection);
+                                setNotice("Importálás kész.");
+                              }
+                            });
+                          }}
+                        />
+                      </label>
+                      <a href="/api/v1/export.zip" download>
+                        Olvasható emlékek exportálása ZIP-be
+                      </a>
+                      <p>
+                        A lezárt és törölt emlékek kimaradnak. Az eredeti képek
+                        helyadatokat tartalmazhatnak.
+                      </p>
+                      {current.type === "JAR" &&
+                        !current.archived &&
+                        !current.revealAt && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const revealAt = new Date(
+                                String(
+                                  new FormData(e.currentTarget).get("date"),
+                                ),
+                              ).getTime();
+                              if (
+                                confirm(
+                                  "A már mentett emlékek, fotók és a lomtár is rejtve maradnak a felbontásig. A dátum nem hozható előre. A korábbi letöltések megmaradnak. Biztosan lezárod?",
+                                )
+                              )
+                                void run(async () => {
+                                  await api(
+                                    "/collections/" + active + "/seal",
+                                    {
+                                      confirm: true,
+                                      revealAt,
+                                    },
+                                  );
+                                  setPage({ items: [], next: null });
+                                  setTrash([]);
                                   await load(active);
                                 });
                             }}
                           >
-                            Archiválás
-                          </button>
-                        ) : (
-                          <span>Archiválva</span>
+                            <label>
+                              Felbontás ideje
+                              <input
+                                type="datetime-local"
+                                name="date"
+                                required
+                              />
+                            </label>
+                            <button disabled={disabled}>Üveg lezárása</button>
+                          </form>
                         )}
-                        <button
-                          disabled={disabled}
-                          onClick={() => {
-                            if (
-                              confirm(
-                                "Az egész üveg a lomtárba kerül, majd 30 nap után végleg törlődik. Folytatod?",
-                              )
-                            )
-                              void run(async () => {
-                                await api(
-                                  "/collections/" + active + "/delete",
-                                  {
-                                    confirm: true,
-                                  },
-                                );
-                                setPage({ items: [], next: null });
-                                await load();
-                              });
-                          }}
-                        >
-                          Üveg törlése
-                        </button>
-                      </div>
-                    )}
-                    <details>
-                      <summary>Fiókbiztonság</summary>
-                      <button
-                        disabled={disabled}
-                        onClick={() =>
-                          run(async () => {
-                            await api("/auth/revoke", {});
-                            setNotice("A többi eszköz kijelentkezett.");
-                          })
-                        }
-                      >
-                        Más eszközök kijelentkeztetése
-                      </button>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const f = new FormData(e.currentTarget);
-                          void run(async () => {
-                            await api("/auth/password", {
-                              current: f.get("current"),
-                              password: f.get("password"),
-                            });
-                            clear();
-                          });
-                        }}
-                      >
-                        <label>
-                          Jelenlegi jelszó
-                          <input
-                            name="current"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                          />
-                        </label>
-                        <label>
-                          Új jelszó
-                          <input
-                            name="password"
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={12}
-                            required
-                          />
-                        </label>
-                        <button disabled={disabled}>
-                          Jelszócsere és kijelentkezés
-                        </button>
-                      </form>
                     </details>
-                    <button
-                      onClick={() =>
-                        run(async () => {
-                          if (
-                            !confirm(
-                              "Engedélyezed a böngésző külső értesítési szolgáltatását? A jelzés nem tartalmaz emléket.",
-                            )
-                          )
-                            return;
-                          if (
-                            !("PushManager" in window) ||
-                            (await Notification.requestPermission()) !==
-                              "granted"
-                          )
-                            throw Error(
-                              "Az alkalmazáson belüli emlékeztető továbbra is használható.",
-                            );
-                          const { key } = await api<{ key: string }>(
-                            "/push/key",
-                          );
-                          const manager = (await navigator.serviceWorker.ready)
-                            .pushManager;
-                          const sub =
-                            (await manager.getSubscription()) ||
-                            (await manager.subscribe({
-                              userVisibleOnly: true,
-                              applicationServerKey: key,
-                            }));
-                          await api("/push", sub.toJSON());
-                          setNotice("Értesítések engedélyezve.");
-                        })
-                      }
-                    >
-                      Böngészős értesítések engedélyezése
-                    </button>
-                    <button
-                      onClick={() =>
-                        run(async () => {
-                          const sub = await (
-                            await navigator.serviceWorker.ready
-                          ).pushManager.getSubscription();
-                          if (sub) {
-                            await api(
-                              "/push",
-                              { endpoint: sub.endpoint },
-                              undefined,
-                              "DELETE",
-                            );
-                            await sub.unsubscribe();
-                          }
-                          setNotice("Értesítések kikapcsolva.");
-                        })
-                      }
-                    >
-                      Értesítések kikapcsolása
-                    </button>
-                    <label>
-                      ZIP-import új privát üvegbe (64 MiB)
-                      <input
-                        type="file"
-                        accept=".zip"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          if (!file) return;
-                          void run(async () => {
-                            const send = async (path: string) => {
-                              const r = await fetch("/api/v1/import" + path, {
-                                method: "POST",
-                                body: file,
-                                headers: {
-                                  "content-type": "application/zip",
-                                  "x-csrf-token": user.csrf,
-                                },
-                              });
-                              if (!r.ok)
-                                throw Error(
-                                  "Hibás vagy túl nagy archívum. Ellenőrizd az exportot.",
-                                );
-                              return r.json();
-                            };
-                            const info = await send("");
-                            if (
-                              confirm(
-                                info.count +
-                                  " emlék és " +
-                                  info.media +
-                                  " fájl másolása egy új üvegbe? Az ismételt import másolatokat hoz létre.",
-                              )
-                            ) {
-                              const result = await send(
-                                "?commit=" + info.digest,
-                              );
-                              await load(result.collection);
-                              setNotice("Importálás kész.");
-                            }
-                          });
-                        }}
-                      />
-                    </label>
-                    <a href="/api/v1/export.zip" download>
-                      Olvasható emlékek exportálása ZIP-be
-                    </a>
-                    <p>
-                      A lezárt és törölt emlékek kimaradnak. Az eredeti képek
-                      helyadatokat tartalmazhatnak.
-                    </p>
-                    {current.type === "JAR" &&
-                      !current.archived &&
-                      !current.revealAt && (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const revealAt = new Date(
-                              String(new FormData(e.currentTarget).get("date")),
-                            ).getTime();
-                            if (
-                              confirm(
-                                "A már mentett emlékek, fotók és a lomtár is rejtve maradnak a felbontásig. A dátum nem hozható előre. A korábbi letöltések megmaradnak. Biztosan lezárod?",
-                              )
-                            )
-                              void run(async () => {
-                                await api("/collections/" + active + "/seal", {
-                                  confirm: true,
-                                  revealAt,
-                                });
-                                setPage({ items: [], next: null });
-                                setTrash([]);
-                                await load(active);
-                              });
-                          }}
-                        >
-                          <label>
-                            Felbontás ideje
-                            <input type="datetime-local" name="date" required />
-                          </label>
-                          <button disabled={disabled}>Üveg lezárása</button>
-                        </form>
-                      )}
+                  </>
+                )}
+                {current.type === "JAR" && (
+                  <details>
+                    <summary>Hetek emlékkel: {weeks.length}</summary>
+                    {weeks.map((x) => x.week).join(" · ")}
                   </details>
-                </>
-              )}
-              {current.type === "JAR" && (
-                <details>
-                  <summary>Hetek emlékkel: {weeks.length}</summary>
-                  {weeks.map((x) => x.week).join(" · ")}
-                </details>
-              )}
-              {current.revealAt && !current.locked ? (
-                <button disabled={disabled} onClick={() => run(reveal)}>
-                  Következő cetli
-                </button>
-              ) : null}
-              <Wrapped
-                key={active + ":" + current.locked + ":" + current.total}
-                collection={active}
-                load={api}
-              />
+                )}
+                {current.revealAt && !current.locked ? (
+                  <button disabled={disabled} onClick={() => run(reveal)}>
+                    Következő cetli
+                  </button>
+                ) : null}
+                <Wrapped
+                  key={active + ":" + current.locked + ":" + current.total}
+                  collection={active}
+                  load={api}
+                />
+              </div>
               <div className="explore">
                 {[
                   ["favorites", "Kedvencek"],
@@ -1026,6 +1063,7 @@ function App() {
                   <button
                     key={mode}
                     disabled={disabled}
+                    aria-pressed={filter === "mode=" + mode}
                     onClick={() => run(() => browse("mode=" + mode))}
                   >
                     {label}
@@ -1061,42 +1099,47 @@ function App() {
                     placeholder="Minden emlék"
                   />
                 </label>
-                <label>
-                  Ettől
-                  <input name="from" type="date" />
-                </label>
-                <label>
-                  Eddig
-                  <input name="to" type="date" />
-                </label>
-                <label>
-                  Hol?
-                  <select name="collection">
-                    <option value="">Mindenhol</option>
-                    <option value={active}>Itt</option>
-                  </select>
-                </label>
-                <label>
-                  Személy
-                  <input name="person" maxLength={100} />
-                </label>
-                <label>
-                  Címke
-                  <input name="tag" maxLength={100} />
-                </label>
-                <label>
-                  Helyszín
-                  <input name="place" maxLength={200} />
-                </label>
-                <label>
-                  Tartalom
-                  <select name="mode">
-                    <option value="">Minden típus</option>
-                    <option value="photos">Fotó vagy videó</option>
-                    <option value="music">Zene</option>
-                    <option value="favorites">Kedvencek</option>
-                  </select>
-                </label>
+                <details className="advanced">
+                  <summary>További szűrők</summary>
+                  <div>
+                    <label>
+                      Ettől
+                      <input name="from" type="date" />
+                    </label>
+                    <label>
+                      Eddig
+                      <input name="to" type="date" />
+                    </label>
+                    <label>
+                      Hol?
+                      <select name="collection">
+                        <option value="">Mindenhol</option>
+                        <option value={active}>Itt</option>
+                      </select>
+                    </label>
+                    <label className="extraFilter">
+                      Személy
+                      <input name="person" maxLength={100} />
+                    </label>
+                    <label className="extraFilter">
+                      Címke
+                      <input name="tag" maxLength={100} />
+                    </label>
+                    <label className="extraFilter">
+                      Helyszín
+                      <input name="place" maxLength={200} />
+                    </label>
+                    <label>
+                      Tartalom
+                      <select name="mode">
+                        <option value="">Minden típus</option>
+                        <option value="photos">Fotó vagy videó</option>
+                        <option value="music">Zene</option>
+                        <option value="favorites">Kedvencek</option>
+                      </select>
+                    </label>
+                  </div>
+                </details>
                 <button disabled={disabled}>Idővonal és keresés</button>
                 {filter !== undefined && (
                   <button
@@ -1147,6 +1190,9 @@ function App() {
                           </h3>
                         )}
                       <button
+                        className={
+                          m.meta?.mediaIds?.length ? "instant" : "note"
+                        }
                         key={m.id}
                         disabled={busy}
                         onClick={() => {

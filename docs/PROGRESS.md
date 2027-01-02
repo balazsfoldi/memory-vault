@@ -81,3 +81,7 @@ MV-022–025. Migration 011 adds personal favorites. The server filters by reada
 ## 1.4.0
 
 MV-026/027. Wrapped uses event dates and current readable memberships. Counts, weeks, months, names, locations, photo totals and favorite highlights share one response across static and paged views. Ongoing years are labeled. API tests confirmed deterministic counts and sealing, Chromium exercised both presentations. Reduced-motion preferences disable reveal motion.
+
+## 2.0.0
+
+MV-027/028. Added seasonal illustrations, explicit theme settings, an illustrated jar with up to 28 paper slips and exact numeric total, photo cards and compact mobile controls. Chromium, Firefox and WebKit mobile flows passed locally. A synthetic Pi run with 10,000 entries and five concurrent accounts measured 9.3 ms p95 over 125 injected list requests, excluding network and rendering. Run scripts/benchmark.ts in isolation to repeat. Device accessibility and network latency remain open.
