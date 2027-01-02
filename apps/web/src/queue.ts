@@ -1,3 +1,4 @@
+import { poster } from "./upload.ts";
 import type { Entry } from "@vault/contracts";
 export type Job = {
   state?: "BLOCKED" | "FAILED" | "UPLOADING" | "QUEUED";
@@ -88,7 +89,9 @@ async function perform(account: string, csrf: string) {
           body: file,
         });
         if (!r.ok) throw r;
-        ids.push((await r.json()).id);
+        const id = (await r.json()).id;
+        ids.push(id);
+        await poster(file, id, csrf);
         await transact((s) => s.put(job));
       }
       const response = await fetch(path + "/memories", {

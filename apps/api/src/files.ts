@@ -4,7 +4,7 @@ import sharp from "sharp";
 import yazl from "yazl";
 import { randomUUID, createHash } from "node:crypto";
 import { createReadStream, mkdirSync, unlinkSync, existsSync } from "node:fs";
-import { stat, writeFile, rm } from "node:fs/promises";
+import { rename, stat, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 const day = 86400000;
@@ -110,6 +110,31 @@ export function files(api: FastifyInstance, store: Store) {
         throw e;
       }
       return res.code(201).send({ id });
+    },
+  );
+  api.post<Path & { Body: Buffer }>(
+    "/media/:id/poster",
+    { bodyLimit: 1024 * 1024 },
+    async ({ actor, params, body, headers }) => {
+      const can = () =>
+        db
+          .prepare(
+            "select p.id from media p join access a on a.collection=p.collection join collections c on c.id=p.collection where p.id=? and p.uploader=? and a.user=p.uploader and a.role!='VIEWER' and p.memory is null and p.mime like 'video/%' and c.removed is null and c.archived=0",
+          )
+          .get(params.id, actor.id);
+      if (!can()) return fail(404);
+      if (headers["content-type"] !== "image/jpeg" || !Buffer.isBuffer(body))
+        return fail(415);
+      const bytes = await preview(body, "image/jpeg").catch(() => fail(415));
+      const tmp = join(media, randomUUID() + ".tmp");
+      try {
+        await writeFile(tmp, bytes, { flag: "wx", mode: 0o600 });
+        if (!can()) return fail(404);
+        await rename(tmp, join(media, params.id + ".webp"));
+      } finally {
+        await rm(tmp, { force: true });
+      }
+      return { ok: true };
     },
   );
   api.delete<Path>("/media/:id", async ({ actor, params }, res) => {

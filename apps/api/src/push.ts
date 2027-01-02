@@ -1,5 +1,5 @@
 import * as webpush from "web-push";
-import { due } from "./reminders.ts";
+import { events } from "./reminders.ts";
 import type { FastifyInstance } from "fastify";
 import type { open } from "@vault/db";
 type Store = ReturnType<typeof open>;
@@ -72,49 +72,55 @@ export function push(api: FastifyInstance, { db, clock }: Store) {
   async function tick() {
     for (const row of db
       .prepare(
-        "select r.*,s.endpoint,s.keys from personal_rules r join collections c on c.id=r.collection join subscriptions s on s.user=r.user join access a on a.user=r.user and a.collection=r.collection where c.removed is null and c.archived=0 and (c.endsAt is null or c.endsAt>vault_now())",
+        "select r.*,s.endpoint,s.keys from personal_rules r join collections c on c.id=r.collection join subscriptions s on s.user=r.user join access a on a.user=r.user and a.collection=r.collection where c.removed is null and c.archived=0 ",
       )
       .all()) {
-      const occurrence = due(
-        {
-          frequency: String(row.frequency),
-          zone: String(row.zone),
-          time: String(row.time),
-          day: Number(row.day),
-        },
-        clock(),
-      );
-      if (
-        !occurrence ||
-        row.seen === occurrence ||
-        !db
-          .prepare("insert or ignore into deliveries values(?,?,?)")
-          .run(row.endpoint!, row.collection!, occurrence).changes
-      )
-        continue;
-      try {
-        await webpush.sendNotification(
-          {
-            endpoint: String(row.endpoint),
-            keys: JSON.parse(String(row.keys)),
-          },
-          "reminder",
-          {
-            TTL: 3600,
-            timeout: 10000,
-            vapidDetails: {
-              subject: "mailto:admin@memory-vault.invalid",
-              ...keys(),
-            },
-          },
-        );
-      } catch (e) {
+      for (const occurrence of events(db, row, clock())) {
         if (
-          [404, 410].includes(Number((e as { statusCode?: number }).statusCode))
+          row.seen === occurrence ||
+          !db
+            .prepare(
+              "insert into deliveries(endpoint,collection,occurrence,attempts,retryAt) values(?,?,?,1,?) on conflict(endpoint,collection,occurrence) do update set attempts=attempts+1,retryAt=? where retryAt<=? and attempts<3",
+            )
+            .run(
+              row.endpoint!,
+              row.collection!,
+              occurrence,
+              clock() + 120000,
+              clock() + 300000,
+              clock(),
+            ).changes
         )
-          db.prepare("delete from subscriptions where endpoint=?").run(
-            row.endpoint!,
+          continue;
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: String(row.endpoint),
+              keys: JSON.parse(String(row.keys)),
+            },
+            occurrence.startsWith("anniversary:") ? "anniversary" : "reminder",
+            {
+              TTL: 3600,
+              timeout: 10000,
+              vapidDetails: {
+                subject: "mailto:admin@memory-vault.invalid",
+                ...keys(),
+              },
+            },
           );
+          db.prepare(
+            "update deliveries set retryAt=null where endpoint=? and collection=? and occurrence=?",
+          ).run(row.endpoint!, row.collection!, occurrence);
+        } catch (e) {
+          if (
+            [404, 410].includes(
+              Number((e as { statusCode?: number }).statusCode),
+            )
+          )
+            db.prepare("delete from subscriptions where endpoint=?").run(
+              row.endpoint!,
+            );
+        }
       }
     }
   }

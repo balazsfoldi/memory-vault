@@ -67,7 +67,7 @@ export async function server(
       .header("Referrer-Policy", "no-referrer")
       .header(
         "Content-Security-Policy",
-        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: https://tile.openstreetmap.org",
+        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; media-src 'self' blob:; img-src 'self' data: https://tile.openstreetmap.org",
       );
     if (req.url.startsWith("/api/")) res.header("cache-control", "no-store");
     if (
@@ -91,7 +91,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "2.3.0" } },
+    openapi: { info: { title: "Memory Vault", version: "2.4.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);

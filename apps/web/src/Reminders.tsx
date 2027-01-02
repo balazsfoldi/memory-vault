@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 type Rule = {
+  anniversary: number;
+  skipFilled: number;
   collection: string;
   title: string;
   frequency: string;
@@ -48,7 +50,10 @@ export function Reminders({
         .filter((r) => r.occurrence && r.occurrence !== r.seen)
         .map((r) => (
           <p key={r.collection} role="status">
-            {r.title} · Van egy pillanatod egy emlékre?{" "}
+            {r.title} ·{" "}
+            {r.occurrence?.startsWith("anniversary:")
+              ? "Ezen a napon történt…"
+              : "Van egy pillanatod egy emlékre?"}{" "}
             <button
               onClick={() => save("/reminders/" + r.collection + "/seen", {})}
             >
@@ -69,6 +74,8 @@ export function Reminders({
               time: f.get("time"),
               day: Number(f.get("day")),
               zone: f.get("zone"),
+              anniversary: f.has("anniversary"),
+              skipFilled: f.has("skipFilled"),
             });
           }}
         >
@@ -107,6 +114,22 @@ export function Reminders({
               required
               defaultValue={rule?.zone || "Europe/Budapest"}
             />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              name="skipFilled"
+              defaultChecked={!!rule?.skipFilled}
+            />
+            Kihagyás, ha már mentettem az időszakban
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              name="anniversary"
+              defaultChecked={!!rule?.anniversary}
+            />
+            Évfordulós értesítés is a választott időpontban
           </label>
           <button>Emlékeztető mentése</button>
           {rule && (

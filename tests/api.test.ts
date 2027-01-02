@@ -1,3 +1,4 @@
+import { events } from "../apps/api/src/reminders.ts";
 import { transfer } from "../scripts/backup.ts";
 import { purge } from "../apps/api/src/files.ts";
 import { readFileSync } from "node:fs";
@@ -220,6 +221,24 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     1,
   );
   assert.equal((await get("/timeline?mode=random")).json().items.length, 1);
+  const opts = {
+    frequency: "daily",
+    day: 1,
+    time: "00:00",
+    zone: "Europe/Budapest",
+    anniversary: 1,
+    skipFilled: 1,
+    collection: jar.json().id,
+    user: store.db.prepare("select id from users where role='OWNER'").get()!.id,
+  };
+  assert.deepEqual(events(store.db, opts, Date.parse("2020-02-29T12:00Z")), []);
+  assert.deepEqual(events(store.db, opts, Date.parse("2024-02-29T12:00Z")), [
+    "anniversary:2024-2-29",
+    "2024-2-29",
+  ]);
+  assert.deepEqual(events(store.db, opts, Date.parse("2025-02-28T12:00Z")), [
+    "2025-2-28",
+  ]);
   const stats = "/wrapped/2020?collection=" + jar.json().id;
   const year = (await get(stats)).json();
   assert.equal(year.count, 1);
@@ -414,6 +433,9 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     200,
   );
   assert.equal((await selected()).cover, null);
+  assert.deepEqual(events(store.db, opts, Date.parse("2024-02-29T12:00Z")), [
+    "2024-2-29",
+  ]);
   assert.deepEqual(
     (await get("/suggest?field=tags&q=" + encodeURIComponent("ég"))).json(),
     [],

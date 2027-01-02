@@ -5,6 +5,7 @@ import { Jar, Appearance, applyTheme } from "./Jar.tsx";
 import { Wrapped } from "./Wrapped.tsx";
 import { Highlight, Suggest } from "./Search.tsx";
 import { Places } from "./Places.tsx";
+import { upload, poster } from "./upload.ts";
 import { Fields, metadata } from "./Fields.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { Fragment } from "react";
@@ -413,17 +414,21 @@ function App() {
             );
             let id = uploads.current.get(file);
             if (!id) {
-              const response = await fetch(
+              const response = await upload(
                 "/api/v1/collections/" + active + "/media",
-                {
-                  method: "POST",
-                  headers: {
-                    "x-csrf-token": user.csrf,
-                    "content-type": file.type,
-                  },
-                  body: file,
-                  signal: abort.current.signal,
-                },
+                file,
+                user.csrf,
+                abort.current.signal,
+                (p) =>
+                  setProgress(
+                    "Feltöltés " +
+                      (meta.mediaIds!.length + 1) +
+                      "/" +
+                      photos.length +
+                      " · " +
+                      p +
+                      "%",
+                  ),
               );
               if (!response.ok)
                 throw Error(
@@ -434,6 +439,8 @@ function App() {
                       : "A feltöltés sikertelen. Ellenőrizd a méretet és próbáld újra.",
                 );
               id = String((await response.json()).id);
+              await poster(file, id, user.csrf);
+              abort.current.signal.throwIfAborted();
               uploads.current.set(file, id);
             }
             meta.mediaIds.push(id);
@@ -592,6 +599,109 @@ function App() {
               </label>
               <button>Profil mentése</button>
             </form>
+            <details>
+              <summary>Fiókbiztonság</summary>
+              <button
+                disabled={disabled}
+                onClick={() =>
+                  run(async () => {
+                    await api("/auth/revoke", {});
+                    setNotice("A többi eszköz kijelentkezett.");
+                  })
+                }
+              >
+                Más eszközök kijelentkeztetése
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  void run(async () => {
+                    await api("/auth/password", {
+                      current: f.get("current"),
+                      password: f.get("password"),
+                    });
+                    clear();
+                  });
+                }}
+              >
+                <label>
+                  Jelenlegi jelszó
+                  <input
+                    name="current"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+                <label>
+                  Új jelszó
+                  <input
+                    name="password"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                  />
+                </label>
+                <button disabled={disabled}>
+                  Jelszócsere és kijelentkezés
+                </button>
+              </form>
+            </details>
+            <button
+              onClick={() =>
+                run(async () => {
+                  if (
+                    !confirm(
+                      "Engedélyezed a böngésző külső értesítési szolgáltatását? A jelzés nem tartalmaz emléket.",
+                    )
+                  )
+                    return;
+                  if (
+                    !("PushManager" in window) ||
+                    (await Notification.requestPermission()) !== "granted"
+                  )
+                    throw Error(
+                      "Az alkalmazáson belüli emlékeztető továbbra is használható.",
+                    );
+                  const { key } = await api<{ key: string }>("/push/key");
+                  const manager = (await navigator.serviceWorker.ready)
+                    .pushManager;
+                  const sub =
+                    (await manager.getSubscription()) ||
+                    (await manager.subscribe({
+                      userVisibleOnly: true,
+                      applicationServerKey: key,
+                    }));
+                  await api("/push", sub.toJSON());
+                  setNotice("Értesítések engedélyezve.");
+                })
+              }
+            >
+              Böngészős értesítések engedélyezése
+            </button>
+            <button
+              onClick={() =>
+                run(async () => {
+                  const sub = await (
+                    await navigator.serviceWorker.ready
+                  ).pushManager.getSubscription();
+                  if (sub) {
+                    await api(
+                      "/push",
+                      { endpoint: sub.endpoint },
+                      undefined,
+                      "DELETE",
+                    );
+                    await sub.unsubscribe();
+                  }
+                  setNotice("Értesítések kikapcsolva.");
+                })
+              }
+            >
+              Értesítések kikapcsolása
+            </button>
           </details>
           {syncInfo && <p role="status">{syncInfo}</p>}
           <Outbox jobs={jobs} jars={jars} refresh={replay} />
@@ -977,113 +1087,6 @@ function App() {
                           </button>
                         </div>
                       )}
-                      <details>
-                        <summary>Fiókbiztonság</summary>
-                        <button
-                          disabled={disabled}
-                          onClick={() =>
-                            run(async () => {
-                              await api("/auth/revoke", {});
-                              setNotice("A többi eszköz kijelentkezett.");
-                            })
-                          }
-                        >
-                          Más eszközök kijelentkeztetése
-                        </button>
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const f = new FormData(e.currentTarget);
-                            void run(async () => {
-                              await api("/auth/password", {
-                                current: f.get("current"),
-                                password: f.get("password"),
-                              });
-                              clear();
-                            });
-                          }}
-                        >
-                          <label>
-                            Jelenlegi jelszó
-                            <input
-                              name="current"
-                              type="password"
-                              autoComplete="current-password"
-                              required
-                            />
-                          </label>
-                          <label>
-                            Új jelszó
-                            <input
-                              name="password"
-                              type="password"
-                              autoComplete="new-password"
-                              minLength={12}
-                              required
-                            />
-                          </label>
-                          <button disabled={disabled}>
-                            Jelszócsere és kijelentkezés
-                          </button>
-                        </form>
-                      </details>
-                      <button
-                        onClick={() =>
-                          run(async () => {
-                            if (
-                              !confirm(
-                                "Engedélyezed a böngésző külső értesítési szolgáltatását? A jelzés nem tartalmaz emléket.",
-                              )
-                            )
-                              return;
-                            if (
-                              !("PushManager" in window) ||
-                              (await Notification.requestPermission()) !==
-                                "granted"
-                            )
-                              throw Error(
-                                "Az alkalmazáson belüli emlékeztető továbbra is használható.",
-                              );
-                            const { key } = await api<{ key: string }>(
-                              "/push/key",
-                            );
-                            const manager = (
-                              await navigator.serviceWorker.ready
-                            ).pushManager;
-                            const sub =
-                              (await manager.getSubscription()) ||
-                              (await manager.subscribe({
-                                userVisibleOnly: true,
-                                applicationServerKey: key,
-                              }));
-                            await api("/push", sub.toJSON());
-                            setNotice("Értesítések engedélyezve.");
-                          })
-                        }
-                      >
-                        Böngészős értesítések engedélyezése
-                      </button>
-                      <button
-                        onClick={() =>
-                          run(async () => {
-                            const sub = await (
-                              await navigator.serviceWorker.ready
-                            ).pushManager.getSubscription();
-                            if (sub) {
-                              await api(
-                                "/push",
-                                { endpoint: sub.endpoint },
-                                undefined,
-                                "DELETE",
-                              );
-                              await sub.unsubscribe();
-                            }
-                            setNotice("Értesítések kikapcsolva.");
-                          })
-                        }
-                      >
-                        Értesítések kikapcsolása
-                      </button>
                       <label>
                         ZIP-import új privát üvegbe (64 MiB)
                         <input

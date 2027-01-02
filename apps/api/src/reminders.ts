@@ -1,6 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import type { open } from "@vault/db";
-type Rule = { frequency: string; day: number; time: string; zone: string };
+type Rule = {
+  anniversary?: boolean;
+  skipFilled?: boolean;
+  frequency: string;
+  day: number;
+  time: string;
+  zone: string;
+};
 export function due(rule: Rule, now: number) {
   const parts = new Intl.DateTimeFormat("sv-SE", {
     timeZone: rule.zone,
@@ -28,6 +35,51 @@ export function due(rule: Rule, now: number) {
     return null;
   return year + "-" + month + "-" + day;
 }
+export function events(
+  db: ReturnType<typeof open>["db"],
+  row: Record<string, unknown>,
+  now: number,
+) {
+  const rule = {
+    frequency: String(row.frequency),
+    zone: String(row.zone),
+    time: String(row.time),
+    day: Number(row.day),
+  };
+  const day = due({ ...rule, frequency: "daily" }, now);
+  if (!day) return [];
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: rule.zone }).format(
+    now,
+  );
+  const id = String(row.collection);
+  const result: string[] = [];
+  if (
+    row.anniversary &&
+    db
+      .prepare(
+        "select 1 from memories m join readable c on m.collection=c.id where c.id=? and m.deleted is null and m.eventDate<? and substr(m.eventDate,6)=? limit 1",
+      )
+      .get(id, date, date.slice(5))
+  )
+    result.push("anniversary:" + day);
+  if (due(rule, now) && Number(row.endsAt ?? Infinity) > now) {
+    const range =
+      rule.frequency === "weekly"
+        ? "%G-%V"
+        : rule.frequency === "monthly"
+          ? "%Y-%m"
+          : "%Y-%m-%d";
+    const filled =
+      row.skipFilled &&
+      db
+        .prepare(
+          "select 1 from memories where collection=? and author=? and deleted is null and strftime(?,eventDate)=strftime(?,?) limit 1",
+        )
+        .get(id, String(row.user), range, range, date);
+    if (!filled) result.push(day);
+  }
+  return result;
+}
 export function reminders(
   api: FastifyInstance,
   { db, clock }: ReturnType<typeof open>,
@@ -47,18 +99,7 @@ export function reminders(
       .all(actor.id);
     return rules.map((row) => ({
       ...row,
-      occurrence:
-        row.endsAt !== null && Number(row.endsAt) <= clock()
-          ? null
-          : due(
-              {
-                frequency: String(row.frequency),
-                zone: String(row.zone),
-                time: String(row.time),
-                day: Number(row.day),
-              },
-              clock(),
-            ),
+      occurrence: events(db, row, clock())[0] ?? null,
     }));
   });
   api.post<Path & { Body: Rule }>(
@@ -76,6 +117,8 @@ export function reminders(
               type: "string",
               pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$",
             },
+            skipFilled: { type: "boolean" },
+            anniversary: { type: "boolean" },
             zone: { type: "string", maxLength: 100 },
           },
         },
@@ -91,7 +134,7 @@ export function reminders(
         return res.code(422).send();
       }
       db.prepare(
-        "insert into personal_rules(collection,user,frequency,day,time,zone) values(?,?,?,?,?,?) on conflict(collection,user) do update set frequency=excluded.frequency,day=excluded.day,time=excluded.time,zone=excluded.zone",
+        "insert into personal_rules(collection,user,frequency,day,time,zone,skipFilled,anniversary) values(?,?,?,?,?,?,?,?) on conflict(collection,user) do update set skipFilled=excluded.skipFilled,anniversary=excluded.anniversary,frequency=excluded.frequency,day=excluded.day,time=excluded.time,zone=excluded.zone",
       ).run(
         params.id,
         actor.id,
@@ -99,6 +142,8 @@ export function reminders(
         body.day,
         body.time,
         body.zone,
+        Number(!!body.skipFilled),
+        Number(!!body.anniversary),
       );
       return { ok: true };
     },
@@ -109,15 +154,7 @@ export function reminders(
       .prepare("select * from personal_rules where collection=? and user=?")
       .get(params.id, actor.id);
     if (row) {
-      const key = due(
-        {
-          frequency: String(row.frequency),
-          zone: String(row.zone),
-          time: String(row.time),
-          day: Number(row.day),
-        },
-        clock(),
-      );
+      const key = events(db, row, clock())[0];
       if (key)
         db.prepare(
           "update personal_rules set seen=? where user=? and collection=?",
