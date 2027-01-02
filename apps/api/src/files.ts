@@ -4,7 +4,7 @@ import sharp from "sharp";
 import yazl from "yazl";
 import { randomUUID, createHash } from "node:crypto";
 import { createReadStream, mkdirSync, unlinkSync, existsSync } from "node:fs";
-import { writeFile, rm } from "node:fs/promises";
+import { stat, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 const day = 86400000;
@@ -57,11 +57,11 @@ export function files(api: FastifyInstance, store: Store) {
         last > 0 && last <= Date.now() && Date.now() - last < 36 * 3600000,
     };
   });
-  const max = Number(process.env.MAX_PHOTO_BYTES || 26214400);
+  const max = Number(process.env.MAX_VIDEO_BYTES || 262144000);
   if (!Number.isSafeInteger(max) || max < 1)
-    throw Error("Invalid MAX_PHOTO_BYTES");
+    throw Error("Invalid MAX_VIDEO_BYTES");
   api.addContentTypeParser(
-    ["image/jpeg", "image/webp", "image/png"],
+    ["image/jpeg", "image/webp", "image/png", "video/mp4", "video/webm"],
     { parseAs: "buffer", bodyLimit: max },
     (_r, b, done) => done(null, b),
   );
@@ -78,23 +78,13 @@ export function files(api: FastifyInstance, store: Store) {
           .get(params.id, actor.id);
       if (!writable()) return fail(404);
       if (!Buffer.isBuffer(body)) return fail(415);
-      const mime = headers["content-type"];
-      const image = sharp(body, {
-        limitInputPixels: 50000000,
-        failOn: "warning",
-      });
-      const info = await image.metadata().catch(() => fail(415));
+      const mime = headers["content-type"] || "";
       if (
-        !["jpeg", "png", "webp"].includes(info.format) ||
-        mime !== "image/" + info.format
+        mime?.startsWith("image/") &&
+        body.length > Number(process.env.MAX_PHOTO_BYTES || 26214400)
       )
-        return fail(415);
-      const thumb = await image
-        .rotate()
-        .resize(600, 600, { fit: "inside", withoutEnlargement: true })
-        .webp()
-        .toBuffer()
-        .catch(() => fail(415));
+        return fail(413);
+      const thumb = await preview(body, mime || "").catch(() => fail(415));
       const id = randomUUID(),
         path = join(media, id);
       if (store.storage().free < body.length + thumb.length + 1048576)
@@ -134,29 +124,66 @@ export function files(api: FastifyInstance, store: Store) {
     return res.code(204).send();
   });
   for (const suffix of ["thumbnail", "content"])
-    api.get<Path>("/media/:id/" + suffix, async ({ actor, params }, res) => {
-      const row = db
-        .prepare(
-          "select p.id,p.mime from media p join memories m on m.id=p.memory join readable c on c.id=m.collection where p.id=? and c.id in (select collection from access where user=?) and p.collection=c.id and m.deleted is null",
-        )
-        .get(params.id, actor.id);
-      if (!row) return fail(404);
-      const original = suffix === "content";
-      if (original)
-        res.header(
-          "content-disposition",
-          'attachment; filename="' +
-            params.id +
-            "." +
-            String(row.mime).slice(6) +
-            '"',
-        );
-      return res
-        .type(original ? String(row.mime) : "image/webp")
-        .send(
-          createReadStream(join(media, params.id + (original ? "" : ".webp"))),
-        );
-    });
+    api.get<Path>(
+      "/media/:id/" + suffix,
+      async ({ actor, params, headers }, res) => {
+        const row = db
+          .prepare(
+            "select p.id,p.mime from media p join memories m on m.id=p.memory join readable c on c.id=m.collection where p.id=? and c.id in (select collection from access where user=?) and p.collection=c.id and m.deleted is null",
+          )
+          .get(params.id, actor.id);
+        if (!row) return fail(404);
+        const original = suffix === "content";
+        if (original && String(row.mime).startsWith("video/")) {
+          const path = join(media, params.id),
+            size = (await stat(path)).size;
+          res.type(String(row.mime)).header("Accept-Ranges", "bytes");
+          if (!headers.range)
+            return res
+              .header("Content-Length", size)
+              .send(createReadStream(path));
+          const match = /^bytes=(\d*)-(\d*)$/.exec(headers.range);
+          const start = match?.[1]
+            ? Number(match[1])
+            : Math.max(0, size - Number(match?.[2]));
+          const end =
+            match?.[1] && match[2]
+              ? Math.min(size - 1, Number(match[2]))
+              : size - 1;
+          if (
+            !match ||
+            !Number.isSafeInteger(start) ||
+            start > end ||
+            start >= size
+          )
+            return res
+              .code(416)
+              .header("Content-Range", "bytes */" + size)
+              .send();
+          return res
+            .code(206)
+            .header("Content-Range", "bytes " + start + "-" + end + "/" + size)
+            .header("Content-Length", end - start + 1)
+            .send(createReadStream(path, { start, end }));
+        }
+        if (original)
+          res.header(
+            "content-disposition",
+            'attachment; filename="' +
+              params.id +
+              "." +
+              String(row.mime).slice(6) +
+              '"',
+          );
+        return res
+          .type(original ? String(row.mime) : "image/webp")
+          .send(
+            createReadStream(
+              join(media, params.id + (original ? "" : ".webp")),
+            ),
+          );
+      },
+    );
   api.get("/export.zip", async ({ actor }, res) => {
     const collections = db
       .prepare(
@@ -206,4 +233,42 @@ export function files(api: FastifyInstance, store: Store) {
       .type("application/zip")
       .send(zip.outputStream);
   });
+}
+
+export async function preview(body: Buffer, mime: string) {
+  if (mime.startsWith("video/")) {
+    const head = body.subarray(0, 4096);
+    const mp4 =
+      mime === "video/mp4" &&
+      head.toString("ascii", 4, 8) === "ftyp" &&
+      head.readUInt32BE(0) >= 16 &&
+      head.readUInt32BE(0) <= body.length &&
+      body.includes("moov") &&
+      body.includes("mdat");
+    const webm =
+      mime === "video/webm" &&
+      head.subarray(0, 4).toString("hex") === "1a45dfa3" &&
+      head.includes("webm") &&
+      body.includes(Buffer.from("18538067", "hex"));
+    if (!mp4 && !webm) throw Error("Invalid video");
+    return sharp(
+      Buffer.from(
+        '<svg width="320" height="180"><rect width="320" height="180" fill="#204b44"/><path d="M140 56L196 90L140 124Z" fill="#fff"/></svg>',
+      ),
+    )
+      .webp()
+      .toBuffer();
+  }
+  const image = sharp(body, { limitInputPixels: 50000000, failOn: "warning" });
+  const info = await image.metadata();
+  if (
+    !["jpeg", "png", "webp"].includes(info.format) ||
+    mime !== "image/" + info.format
+  )
+    throw Error("Invalid photo");
+  return image
+    .rotate()
+    .resize(600, 600, { fit: "inside", withoutEnlargement: true })
+    .webp()
+    .toBuffer();
 }

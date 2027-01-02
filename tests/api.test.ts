@@ -385,6 +385,30 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     (await post(jarPath + "/restore", { confirm: true })).statusCode,
     200,
   );
+  await t.test("ZIP preview, integrity and private copy", async () => {
+    const archive = (await get("/export.zip")).rawPayload;
+    const submit = (payload: Buffer, suffix = "") =>
+      app.inject({
+        method: "POST",
+        url: prefix + "/import" + suffix,
+        headers: { ...headers, "content-type": "application/zip" },
+        payload,
+      });
+    assert.equal((await submit(Buffer.from("invalid"))).statusCode, 422);
+    const dry = await submit(archive);
+    assert.equal(dry.statusCode, 200);
+    assert(dry.json().media >= 1);
+    assert.equal((await submit(archive, "?commit=no")).statusCode, 422);
+    const restored = await submit(archive, "?commit=" + dry.json().digest);
+    assert.equal(restored.statusCode, 200);
+    assert.equal(
+      (
+        await get("/collections/" + restored.json().collection + "/memories")
+      ).json().items.length,
+      dry.json().count,
+    );
+  });
+  assert.equal((await get("/push/key")).json().key.length, 87);
   const rotated = await post("/auth/login", { email, password });
   assert.equal(rotated.statusCode, 200);
   assert.equal((await get(url)).statusCode, 401);

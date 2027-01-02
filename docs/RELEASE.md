@@ -21,3 +21,7 @@ Verify installation and restart on physical phones, target Pi performance, disk-
 ## 1.1.0
 
 MV-014/015, T03. Migration 009 rebuilds accounts inside a write transaction and checks retained credentials, integrity and references. Owners can issue 48-hour single-use viewer or editor links in the sharing panel. Open links signed out. Guests only see shared jars. API tests cover expiry, replay, viewer write denial and removal. Two browser contexts verified revocation across acceptance. Roll back with the pre-upgrade snapshot and matching application.
+
+## 1.2.0
+
+MV-016–021. Chromium tested WebM byte ranges, offline capture and reconnection. API tested ZIP preview, invalid input and import with media. Imports create one new private jar and accept up to 64 MiB compressed and expanded. Draft text lasts for the tab session. Sync pending jobs from the same signed-in browser. Physical push delivery, mobile memory pressure with large files and device eviction remain unverified. Migration 010 stores push configuration. Restore with compatible software only.

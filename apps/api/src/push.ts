@@ -1,0 +1,129 @@
+import * as webpush from "web-push";
+import { due } from "./reminders.ts";
+import type { FastifyInstance } from "fastify";
+import type { open } from "@vault/db";
+type Store = ReturnType<typeof open>;
+export function push(api: FastifyInstance, { db, clock }: Store) {
+  function keys() {
+    const saved = db.prepare("select pub,priv from vapid").get();
+    if (saved)
+      return { publicKey: String(saved.pub), privateKey: String(saved.priv) };
+    const pair = webpush.generateVAPIDKeys();
+    db.prepare("insert into vapid values(1,?,?)").run(
+      pair.publicKey,
+      pair.privateKey,
+    );
+    return pair;
+  }
+  api.get("/push/key", async () => ({ key: keys().publicKey }));
+  api.post<{
+    Body: { endpoint: string; keys: { auth: string; p256dh: string } };
+  }>(
+    "/push",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["endpoint", "keys"],
+          properties: {
+            endpoint: { type: "string", maxLength: 2048, format: "uri" },
+            keys: {
+              type: "object",
+              required: ["auth", "p256dh"],
+              properties: {
+                auth: { type: "string", pattern: "^[a-zA-Z0-9_-]{22}$" },
+                p256dh: { type: "string", pattern: "^[a-zA-Z0-9_-]{87}$" },
+              },
+            },
+          },
+        },
+      },
+    },
+    async ({ actor, body }, res) => {
+      const u = new URL(body.endpoint);
+      if (
+        u.protocol !== "https:" ||
+        u.port ||
+        u.username ||
+        u.password ||
+        ![
+          "fcm.googleapis.com",
+          "updates.push.services.mozilla.com",
+          "web.push.apple.com",
+        ].includes(u.hostname)
+      )
+        return res.code(422).send();
+      db.prepare(
+        "insert into subscriptions values(?,?,?) on conflict(endpoint) do update set keys=excluded.keys,user=excluded.user",
+      ).run(body.endpoint, actor.id, JSON.stringify(body.keys));
+      return { ok: true };
+    },
+  );
+  api.delete<{ Body: { endpoint: string } }>(
+    "/push",
+    async ({ body, actor }) => {
+      db.prepare("delete from subscriptions where endpoint=? and user=?").run(
+        body.endpoint,
+        actor.id,
+      );
+      return { ok: true };
+    },
+  );
+  async function tick() {
+    for (const row of db
+      .prepare(
+        "select r.*,s.endpoint,s.keys from reminders r join collections c on c.id=r.collection join subscriptions s on s.user=c.owner where c.removed is null and c.archived=0 and (c.endsAt is null or c.endsAt>vault_now())",
+      )
+      .all()) {
+      const occurrence = due(
+        {
+          frequency: String(row.frequency),
+          zone: String(row.zone),
+          time: String(row.time),
+          day: Number(row.day),
+        },
+        clock(),
+      );
+      if (
+        !occurrence ||
+        row.seen === occurrence ||
+        !db
+          .prepare("insert or ignore into deliveries values(?,?,?)")
+          .run(row.endpoint!, row.collection!, occurrence).changes
+      )
+        continue;
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: String(row.endpoint),
+            keys: JSON.parse(String(row.keys)),
+          },
+          "reminder",
+          {
+            TTL: 3600,
+            timeout: 10000,
+            vapidDetails: {
+              subject: "mailto:admin@memory-vault.invalid",
+              ...keys(),
+            },
+          },
+        );
+      } catch (e) {
+        if (
+          [404, 410].includes(Number((e as { statusCode?: number }).statusCode))
+        )
+          db.prepare("delete from subscriptions where endpoint=?").run(
+            row.endpoint!,
+          );
+      }
+    }
+  }
+  const timer = setInterval(
+    () => void tick().catch(() => console.error("Reminder check failed")),
+    60000,
+  );
+  timer.unref();
+  api.addHook("onClose", async () => {
+    clearInterval(timer);
+  });
+}

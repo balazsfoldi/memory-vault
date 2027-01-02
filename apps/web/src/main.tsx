@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { enqueue, sync } from "./queue.ts";
 import { Fields, metadata } from "./Fields.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { Fragment } from "react";
@@ -29,10 +30,56 @@ const brand = (
   </div>
 );
 const art = <img className="art" src="/jar.svg" alt="" />;
+function Player({ id }: { id: string }) {
+  const url = "/api/v1/media/" + id + "/content";
+  const [video, setVideo] = useState(false);
+  useEffect(() => {
+    const a = new AbortController();
+    void fetch(url, { method: "HEAD", signal: a.signal })
+      .then((r) =>
+        setVideo(!!r.headers.get("content-type")?.startsWith("video/")),
+      )
+      .catch(() => {});
+    return () => a.abort();
+  }, [url]);
+  return video ? (
+    <video controls preload="metadata" style={{ width: "100%" }} src={url} />
+  ) : null;
+}
 function App() {
   const [user, setUser] = useState<User>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const [active, setActive] = useState("");
+  const synchronizing = useRef(false);
+  const [syncInfo, setSyncInfo] = useState("");
+  async function replay() {
+    if (!user || synchronizing.current || !navigator.onLine) return;
+    synchronizing.current = true;
+    try {
+      const result = await sync(user.email, user.csrf);
+      setSyncInfo(
+        result.waiting
+          ? result.waiting +
+              " emlék vár feltöltésre. Ellenőrizd a kapcsolatot és a jogosultságot."
+          : result.saved
+            ? "Szinkronizálva: " + result.saved
+            : "",
+      );
+      if (result.saved && active) await load(active);
+    } catch {
+      setSyncInfo("A helyi mentések ellenőrzése sikertelen.");
+    } finally {
+      synchronizing.current = false;
+    }
+  }
+  useEffect(() => {
+    if (!user) return;
+    const online = () => void replay();
+    online();
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [user, active]);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [install, setInstall] = useState<Install>();
   const [jars, setJars] = useState<Collection[]>([]);
@@ -40,7 +87,7 @@ function App() {
   const [members, setMembers] = useState<
     { id: string; label: string; role: string }[]
   >([]);
-  const [active, setActive] = useState("");
+
   const [page, setPage] = useState<Page>({ items: [], next: null });
   const [view, setView] = useState<
     "jar" | "memory" | "detail" | "trash" | "install"
@@ -87,6 +134,7 @@ function App() {
   const current = jars.find((c) => c.id === active);
   function clear() {
     setUser(undefined);
+    setSyncInfo("");
     setLink("");
     setMembers([]);
     setJarTrash([]);
@@ -262,13 +310,29 @@ function App() {
         const photos = form
           .getAll("photos")
           .filter((x): x is File => x instanceof File && x.size > 0);
-        if (photos.length > 20) throw Error("Legfeljebb 20 fotó csatolható.");
+        if (photos.length > 20) throw Error("Legfeljebb 20 fájl csatolható.");
         meta.mediaIds = [];
+        if (offline || !navigator.onLine) {
+          if (!body && !meta.title && !photos.length)
+            throw Error("Írj néhány szót az emlékről.");
+          await enqueue({
+            account: user.email,
+            collection: active,
+            entry: { body, eventDate, meta, id: crypto.randomUUID() },
+            files: photos,
+          });
+          sessionStorage.removeItem("draft:" + user.email + ":" + active);
+          dialog.current?.close();
+          setSyncInfo(
+            "A készüléken mentve. Kapcsolódáskor feltöltjük. A böngészőadatok törlése elveszítheti a várakozó emlékeket.",
+          );
+          return;
+        }
         abort.current = new AbortController();
         try {
           for (const file of photos) {
             setProgress(
-              "Fotó feltöltése: " +
+              "Fájl feltöltése: " +
                 (meta.mediaIds.length + 1) +
                 " / " +
                 photos.length,
@@ -292,7 +356,7 @@ function App() {
                   response.status === 507
                     ? "Nincs elég szabad tárhely a szerveren."
                     : response.status === 415
-                      ? "Csak JPEG, PNG és WebP képet tölthetsz fel."
+                      ? "JPEG, PNG, WebP, MP4 vagy WebM fájlt válassz."
                       : "A feltöltés sikertelen. Ellenőrizd a méretet és próbáld újra.",
                 );
               id = String((await response.json()).id);
@@ -313,6 +377,7 @@ function App() {
           pending.current = { body, meta, eventDate, id: crypto.randomUUID() };
         const draft = pending.current;
         await api("/collections/" + active + "/memories", draft, draft.id);
+        sessionStorage.removeItem("draft:" + user.email + ":" + active);
         pending.current = undefined;
         dialog.current?.close();
         await load(active);
@@ -355,7 +420,7 @@ function App() {
       </header>
       {offline && (
         <p className="banner" role="status">
-          Nincs kapcsolat. A mentéshez internet szükséges.
+          Nincs kapcsolat. A megnyitott üvegbe helyben menthetsz.
         </p>
       )}
       {!user ? (
@@ -417,7 +482,11 @@ function App() {
         </main>
       ) : (
         <main className="dashboard">
+          {syncInfo && <p role="status">{syncInfo}</p>}
           <nav aria-label="Gyűjtemények">
+            <button disabled={disabled} onClick={replay}>
+              Szinkronizálás
+            </button>
             <label>
               Gyűjtemény
               <select
@@ -484,18 +553,21 @@ function App() {
                   <button
                     className="primary"
                     disabled={
-                      disabled || !!current.closed || current.role === "VIEWER"
+                      busy || !!current.closed || current.role === "VIEWER"
                     }
                     onClick={() =>
                       run(async () => {
                         setDraftText(
-                          current.role !== "OWNER"
-                            ? ""
-                            : (
-                                await api<{ body: string }>(
-                                  "/collections/" + active + "/draft",
-                                )
-                              ).body,
+                          sessionStorage.getItem(
+                            "draft:" + user.email + ":" + active,
+                          ) ??
+                            (offline || current.role !== "OWNER"
+                              ? ""
+                              : (
+                                  await api<{ body: string }>(
+                                    "/collections/" + active + "/draft",
+                                  )
+                                ).body),
                         );
                         show("memory");
                       })
@@ -776,6 +848,106 @@ function App() {
                         </button>
                       </form>
                     </details>
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          if (
+                            !confirm(
+                              "Engedélyezed a böngésző külső értesítési szolgáltatását? A jelzés nem tartalmaz emléket.",
+                            )
+                          )
+                            return;
+                          if (
+                            !("PushManager" in window) ||
+                            (await Notification.requestPermission()) !==
+                              "granted"
+                          )
+                            throw Error(
+                              "Az alkalmazáson belüli emlékeztető továbbra is használható.",
+                            );
+                          const { key } = await api<{ key: string }>(
+                            "/push/key",
+                          );
+                          const manager = (await navigator.serviceWorker.ready)
+                            .pushManager;
+                          const sub =
+                            (await manager.getSubscription()) ||
+                            (await manager.subscribe({
+                              userVisibleOnly: true,
+                              applicationServerKey: key,
+                            }));
+                          await api("/push", sub.toJSON());
+                          setNotice("Értesítések engedélyezve.");
+                        })
+                      }
+                    >
+                      Böngészős értesítések engedélyezése
+                    </button>
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          const sub = await (
+                            await navigator.serviceWorker.ready
+                          ).pushManager.getSubscription();
+                          if (sub) {
+                            await api(
+                              "/push",
+                              { endpoint: sub.endpoint },
+                              undefined,
+                              "DELETE",
+                            );
+                            await sub.unsubscribe();
+                          }
+                          setNotice("Értesítések kikapcsolva.");
+                        })
+                      }
+                    >
+                      Értesítések kikapcsolása
+                    </button>
+                    <label>
+                      ZIP-import új privát üvegbe (64 MiB)
+                      <input
+                        type="file"
+                        accept=".zip"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          void run(async () => {
+                            const send = async (path: string) => {
+                              const r = await fetch("/api/v1/import" + path, {
+                                method: "POST",
+                                body: file,
+                                headers: {
+                                  "content-type": "application/zip",
+                                  "x-csrf-token": user.csrf,
+                                },
+                              });
+                              if (!r.ok)
+                                throw Error(
+                                  "Hibás vagy túl nagy archívum. Ellenőrizd az exportot.",
+                                );
+                              return r.json();
+                            };
+                            const info = await send("");
+                            if (
+                              confirm(
+                                info.count +
+                                  " emlék és " +
+                                  info.media +
+                                  " fájl másolása egy új üvegbe? Az ismételt import másolatokat hoz létre.",
+                              )
+                            ) {
+                              const result = await send(
+                                "?commit=" + info.digest,
+                              );
+                              await load(result.collection);
+                              setNotice("Importálás kész.");
+                            }
+                          });
+                        }}
+                      />
+                    </label>
                     <a href="/api/v1/export.zip" download>
                       Olvasható emlékek exportálása ZIP-be
                     </a>
@@ -1083,6 +1255,7 @@ function App() {
               <p>{detail.authorLabel}</p>
               {detail.meta?.mediaIds?.map((id) => (
                 <div key={id}>
+                  <Player id={id} />
                   <a href={"/api/v1/media/" + id + "/content"} download>
                     <img
                       width="100%"
@@ -1242,11 +1415,11 @@ function App() {
                   <Fields key={active} collection={active} />
                 )}
                 <label>
-                  Fotók
+                  Fotók és videók
                   <input
                     name="photos"
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
                     multiple
                   />
                 </label>
@@ -1262,6 +1435,17 @@ function App() {
                     name="body"
                     maxLength={20000}
                     defaultValue={draftText}
+                    onInput={(e) => {
+                      if (user)
+                        try {
+                          sessionStorage.setItem(
+                            "draft:" + user.email + ":" + active,
+                            e.currentTarget.value,
+                          );
+                        } catch {
+                          setError("A piszkozat helyi mentése sikertelen.");
+                        }
+                    }}
                     placeholder="Egy pillanat, amit szeretnék megőrizni…"
                   />
                 </label>
@@ -1300,7 +1484,10 @@ function App() {
               </>
             )}
             {alert}
-            <button disabled={disabled} className="primary">
+            <button
+              disabled={busy || (offline && view !== "memory")}
+              className="primary"
+            >
               {busy
                 ? "Mentés…"
                 : view === "jar"

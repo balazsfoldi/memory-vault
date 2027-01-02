@@ -38,7 +38,7 @@ export default defineConfig({
         background_color: "#fcfaf4",
         icons,
       },
-      workbox: {
+      workbox: {importScripts:["/push.js"],
         navigateFallbackAllowlist: [/^\/$/],
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         cleanupOutdatedCaches: true,

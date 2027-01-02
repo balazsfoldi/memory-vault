@@ -115,7 +115,15 @@ export function open(
           db.prepare("pragma integrity_check").get()?.integrity_check !== "ok"
         )
           throw Error("Account migration failed");
-      } else if (version !== 9) throw Error("Unsupported DB version");
+      }
+      if (Number(version) < 10)
+        db.exec(
+          readFileSync(
+            new URL("../migrations/010.sql", import.meta.url),
+            "utf8",
+          ),
+        );
+      else if (version !== 10) throw Error("Unsupported DB version");
     });
   } finally {
     db.exec("PRAGMA foreign_keys=ON");

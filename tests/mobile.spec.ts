@@ -32,7 +32,7 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await button("Új emlék").click();
   await page.getByLabel("Mi történt?").fill("Ma kisütött a nap.");
   await page
-    .locator("input[type=file]")
+    .locator("input[name=photos]")
     .setInputFiles("apps/web/dist/icon-192.png");
   await button("Emlék mentése").click();
   await expect(page.getByAltText("Csatolt fénykép")).toBeVisible();
@@ -87,6 +87,61 @@ test("Mobile installable shell, capture, reload, logout", async ({
         .filter((url) => url.includes("/api/")),
     ),
   ).toEqual([]);
+  await button("Új üveg").click();
+  await page.getByLabel("Az üveg neve").fill("Offline próba");
+  await button("Üveg létrehozása").click();
+  await expect(
+    page.getByRole("heading", { name: "Offline próba" }),
+  ).toBeVisible();
+  if (
+    await page.evaluate(
+      () =>
+        typeof MediaRecorder !== "undefined" &&
+        MediaRecorder.isTypeSupported("video/webm"),
+    )
+  ) {
+    const bytes = await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      const stream = canvas.captureStream(10);
+      const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+      const result = new Promise<Blob>((resolve) => {
+        recorder.ondataavailable = (e) => resolve(e.data);
+      });
+      recorder.start();
+      canvas.getContext("2d")!.fillRect(0, 0, 20, 20);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      recorder.stop();
+      return Array.from(new Uint8Array(await (await result).arrayBuffer()));
+    });
+    await button("Új emlék").click();
+    await page.getByLabel("Mi történt?").fill("Videópróba");
+    await page
+      .locator("input[name=photos]")
+      .setInputFiles({
+        name: "test.webm",
+        mimeType: "video/webm",
+        buffer: Buffer.from(bytes),
+      });
+    await button("Emlék mentése").click();
+    await button("Videópróba").click();
+    const src = await page.locator("video").getAttribute("src");
+    const partial = await page.request.get(src!, {
+      headers: { range: "bytes=0-7" },
+    });
+    expect(partial.status()).toBe(206);
+    expect((await partial.body()).length).toBe(8);
+    await page.keyboard.press("Escape");
+  }
+  await context.setOffline(true);
+  await expect(page.getByText(/Nincs kapcsolat/)).toBeVisible();
+  await button("Új emlék").click();
+  await page.getByLabel("Mi történt?").fill("Kapcsolat nélkül mentve");
+  await button("Emlék mentése").click();
+  await expect(page.getByText(/A készüléken mentve/)).toBeVisible();
+  await context.setOffline(false);
+  await expect(button("Kapcsolat nélkül mentve")).toBeVisible();
+  await button("Szinkronizálás").click();
+  await expect(button("Kapcsolat nélkül mentve")).toHaveCount(1);
   await button("Kilépés").click();
   await expect(button("Belépés")).toBeVisible();
   await context.setOffline(true);

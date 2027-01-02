@@ -1,4 +1,6 @@
 import { invitations, sharing } from "./sharing.ts";
+import { imports } from "./import.ts";
+import { push } from "./push.ts";
 import Fastify from "fastify";
 import rate from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -88,7 +90,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "1.1.0" } },
+    openapi: { info: { title: "Memory Vault", version: "1.2.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);
@@ -324,8 +326,10 @@ export async function server(
         res.header("set-cookie", cookie("")).code(204).send();
       });
       files(api, store);
+      imports(api, store);
       organize(api, store);
       reminders(api, store);
+      push(api, store);
       api.post<{
         Params: { id: string };
         Body: { revealAt: number; confirm: boolean };
