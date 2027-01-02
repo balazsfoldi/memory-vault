@@ -79,3 +79,7 @@ T17 (1.0.1) — tests/backup.test.ts checks the verification marker, collision f
 2.1.0 — MV-017/018, T08. Tested offline capture after reload and reconnect without duplicates. The last writable destination is remembered by ID. Offline capture requires the last account email. The outbox allows local export and manual recovery. Optional encrypted mirroring requires a mounted destination.
 
 2.2.0 — MV-014/015, T03 and T07. Migration 012 copies existing reminders into per-user rules. Membership removal clears guest reminders and outstanding resets. Only the jar owner can issue a single-use guest reset link valid for one hour. Reset invalidates guest sessions. Tested simultaneous acceptance, role changes, reset replay and independent rules.
+
+## 2.3.0
+
+MV-022/025. Tested accent-independent result highlighting, private suggestions and media counts. The existing React map supports drag, keyboard navigation and clustering for loaded results. Select Map under advanced filters to combine dates and jars. Optional operator-supplied same-origin tiles use /tiles/{z}/{x}/{y}.png. External rendering requires consent. No Leaflet dependency added.

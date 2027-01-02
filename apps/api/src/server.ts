@@ -91,7 +91,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "2.2.0" } },
+    openapi: { info: { title: "Memory Vault", version: "2.3.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);
@@ -459,6 +459,27 @@ export async function server(
           return { favorite: body.value };
         },
       );
+      api.get<{ Querystring: { field: string; q: string } }>(
+        "/suggest",
+        {
+          schema: {
+            querystring: {
+              type: "object",
+              required: ["field", "q"],
+              properties: {
+                field: { enum: ["title", "people", "tags", "place"] },
+                q: { type: "string", minLength: 1, maxLength: 80 },
+              },
+            },
+          },
+        },
+        async ({ actor, query }) =>
+          db
+            .prepare(
+              "select j.value label,count(distinct m.id) n from memories m join readable c on c.id=m.collection join access a on a.collection=c.id join json_each(m.meta,?) j where a.user=? and m.deleted is null and j.type='text' and instr(lower(j.value),lower(?))>0 group by j.value order by n desc,j.value limit 15",
+            )
+            .all("$." + query.field, actor.id, query.q),
+      );
       for (const route of ["/timeline", "/search"]) {
         api.get<{
           Querystring: {
@@ -491,6 +512,7 @@ export async function server(
                       "random",
                       "map",
                       "photos",
+                      "videos",
                       "music",
                     ],
                   },
@@ -537,10 +559,14 @@ export async function server(
               where +=
                 " and json_extract(m.meta,'$.lat') is not null and json_extract(m.meta,'$.lon') is not null";
             if (query.mode === "photos")
-              where += " and json_array_length(m.meta,'$.mediaIds')>0";
+              where +=
+                " and exists(select 1 from media p where p.memory=m.id and p.mime like 'image/%')";
+            if (query.mode === "videos")
+              where +=
+                " and exists(select 1 from media p where p.memory=m.id and p.mime like 'video/%')";
             if (query.mode === "music")
               where +=
-                " and (json_extract(m.meta,'$.song') is not null or json_array_length(m.meta,'$.music')>0)";
+                " and (length(json_extract(m.meta,'$.song'))>0 or json_array_length(m.meta,'$.music')>0)";
             for (const [key, value] of [
               ["people", query.person],
               ["tags", query.tag],
@@ -569,8 +595,15 @@ export async function server(
                     : " order by m.eventDate desc,m.id desc limit 31"),
               )
               .all(actor.id, actor.id, ...args);
+            const total = db
+              .prepare(
+                "select count(*) n from memories m join readable c on c.id=m.collection where " +
+                  where,
+              )
+              .get(actor.id, "9999-12-31", "z", ...args.slice(3))?.n;
             const last = rows[29];
             return {
+              total: query.mode === "random" ? rows.length : total,
               items: rows.slice(0, 30).map(project),
               next:
                 rows.length > 30 && last

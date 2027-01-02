@@ -72,6 +72,7 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await page.getByPlaceholder("Minden emlék").fill("setaltunk");
   await button("Idővonal és keresés").click();
   await expect(button("Sétáltunk")).toBeVisible();
+  await expect(page.locator("mark").first()).toHaveText("Sétáltunk");
   await button("Vissza").click();
   await page.getByText("Adatkezelés", { exact: true }).click();
   const download = page.waitForEvent("download");

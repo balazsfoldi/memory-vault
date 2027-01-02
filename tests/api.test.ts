@@ -126,6 +126,7 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
           headers: { origin },
           payload: { email: address, password },
         });
+        assert.equal(auth.statusCode, 200, role + " guest login");
         const guest = {
           ...headers,
           cookie: String(auth.headers["set-cookie"]).split(";")[0]!,
@@ -226,6 +227,12 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   assert.equal(year.favorites, 1);
   assert.equal(year.weeks, 1);
   assert.deepEqual((await get(stats)).json(), year);
+  assert.equal(
+    (await get("/suggest?field=tags&q=" + encodeURIComponent("ég"))).json()[0]
+      .n,
+    1,
+  );
+  assert.equal((await get("/search?q=arviz")).json().total, 1);
   const detail = await get("/memories/" + draft.id);
   assert.equal(detail.json().body, draft.body);
   assert.equal(detail.headers["cache-control"], "no-store");
@@ -300,7 +307,12 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     await post("/collections", { title: "Zárt", revealAt: boundary })
   ).json();
   const dest = "/collections/" + locked.id + "/memories";
-  const secret = { ...draft, id: randomUUID(), body: "titkos" };
+  const secret = {
+    ...draft,
+    meta: { tags: ["titkos"] },
+    id: randomUUID(),
+    body: "titkos",
+  };
   const write = () =>
     app.inject({
       method: "POST",
@@ -312,6 +324,7 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
   assert.equal(receipt.statusCode, 201);
   assert(!receipt.body.includes("titkos"));
   now = boundary - 1;
+  assert.deepEqual((await get("/suggest?field=tags&q=titkos")).json(), []);
   assert.equal((await get("/memories/" + receipt.json().id)).statusCode, 404);
   for (const route of [dest, "/timeline", "/search?q=titkos", "/trash"])
     assert(!(await get(route)).body.includes("titkos"));
@@ -373,6 +386,8 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
       .json()
       .find((j: { id: string }) => j.id === jar.json().id);
   assert.equal((await selected()).cover, pid);
+  assert.equal((await get("/timeline?mode=photos")).json().total, 1);
+  assert.equal((await get("/timeline?mode=videos")).json().total, 0);
   const target = (await post("/collections", { title: "Másolat" })).json().id;
   const copy = () =>
     post("/memories/" + photoId + "/copy", {
@@ -399,6 +414,10 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
     200,
   );
   assert.equal((await selected()).cover, null);
+  assert.deepEqual(
+    (await get("/suggest?field=tags&q=" + encodeURIComponent("ég"))).json(),
+    [],
+  );
   assert.deepEqual((await get(jarPath + "/weeks")).json(), []);
   assert.equal((await get(stats)).json().count, 0);
   assert.equal((await get("/timeline?mode=favorites")).json().items.length, 0);

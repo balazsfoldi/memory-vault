@@ -3,6 +3,7 @@ import { Outbox, OfflineCapture, identity } from "./Outbox.tsx";
 import { list, type Job, enqueue, sync } from "./queue.ts";
 import { Jar, Appearance, applyTheme } from "./Jar.tsx";
 import { Wrapped } from "./Wrapped.tsx";
+import { Highlight, Suggest } from "./Search.tsx";
 import { Places } from "./Places.tsx";
 import { Fields, metadata } from "./Fields.tsx";
 import { Reminders } from "./Reminders.tsx";
@@ -20,7 +21,7 @@ let invitation = location.hash.match(/^#invite=([a-f0-9]{64})$/)?.[1];
 let resetToken = location.hash.match(/^#reset=([a-f0-9]{64})$/)?.[1];
 if (resetToken || invitation) history.replaceState(null, "", location.pathname);
 type User = { name: string; role: string; email: string; csrf: string };
-type Page = { items: Memory[]; next: string | null };
+type Page = { total?: number; items: Memory[]; next: string | null };
 type Install = Event & { prompt: () => Promise<void> };
 const date = (day: string) =>
   new Date(day + "T12:00:00").toLocaleDateString("hu-HU", {
@@ -1212,7 +1213,7 @@ function App() {
                   </button>
                 ))}
               </div>
-              {filter === "mode=map" && (
+              {new URLSearchParams(filter).get("mode") === "map" && (
                 <Places
                   items={page.items}
                   open={(m) => {
@@ -1234,12 +1235,7 @@ function App() {
               >
                 <label>
                   Keresés
-                  <input
-                    type="search"
-                    name="q"
-                    maxLength={120}
-                    placeholder="Minden emlék"
-                  />
+                  <Suggest name="q" field="title" max={120} />
                 </label>
                 <details className="advanced">
                   <summary>További szűrők</summary>
@@ -1256,26 +1252,32 @@ function App() {
                       Hol?
                       <select name="collection">
                         <option value="">Mindenhol</option>
-                        <option value={active}>Itt</option>
+                        {jars.map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.title}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label className="extraFilter">
                       Személy
-                      <input name="person" maxLength={100} />
+                      <Suggest name="person" field="people" max={100} />
                     </label>
                     <label className="extraFilter">
                       Címke
-                      <input name="tag" maxLength={100} />
+                      <Suggest name="tag" field="tags" max={100} />
                     </label>
                     <label className="extraFilter">
                       Helyszín
-                      <input name="place" maxLength={200} />
+                      <Suggest name="place" field="place" max={200} />
                     </label>
                     <label>
                       Tartalom
                       <select name="mode">
                         <option value="">Minden típus</option>
-                        <option value="photos">Fotó vagy videó</option>
+                        <option value="photos">Fotó</option>
+                        <option value="videos">Videó</option>
+                        <option value="map">Térkép</option>
                         <option value="music">Zene</option>
                         <option value="favorites">Kedvencek</option>
                       </select>
@@ -1300,7 +1302,9 @@ function App() {
                       Emlékek <small>{current.total}</small>
                     </>
                   ) : filter ? (
-                    "Találatok"
+                    <>
+                      Találatok <small>{page.total ?? page.items.length}</small>
+                    </>
                   ) : (
                     "Idővonal"
                   )}
@@ -1360,9 +1364,14 @@ function App() {
                           />
                         )}
                         <span>
-                          <strong>{m.meta?.title}</strong>
+                          <strong>
+                            <Highlight
+                              text={m.meta?.title || ""}
+                              filter={filter}
+                            />
+                          </strong>
                           {m.meta?.title && <br />}
-                          {m.body}
+                          <Highlight text={m.body} filter={filter} />
                         </span>
                       </button>
                     </Fragment>
