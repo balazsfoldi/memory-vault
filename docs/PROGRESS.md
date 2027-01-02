@@ -101,3 +101,7 @@ MV-022/025. Tested accent-independent result highlighting, private suggestions a
 ## 2.4.0
 
 MV-016/019/024. Migration 013 adds optional anniversary and skip-filled settings with bounded retries for push. Tested leap day, prior entries and sealed exclusion. Browser uploads report percentages and retry transient failures. Browser-decodable videos use their first frame, falling back to the play icon. Actual mobile push delivery requires device consent and remains unverified.
+
+## 2.5.0
+
+MV-028, T08/T14/T16/T19. Serialized uploads and imports, bounded Sharp resource use and fixed offline file recovery. Six Node tests passed. Chromium, Firefox and WebKit passed offline and keyboard scenarios. Chromium cold shell p75 1128 ms across five simulated mobile runs (4 Mbps, 80 ms). Production pnpm audit clean. ARM64 candidate Trivy scans before final browser fixes reported 61 API and 22 proxy HIGH findings pending review. Debian excludes the flagged critical MiniZip code. Physical device and full fault coverage remain open.

@@ -3,7 +3,7 @@ A private, self-hosted digital memory archive and happiness jar for preserving l
 
 ## Status
 
-Version 2.0.0 supports an owner and invited viewers and editors. Keep a private archive, share timed jars, attach photos and videos, explore favorites and annual stories, and import or export readable memories. The offline shell excludes private responses. Pending offline submissions live in account-scoped IndexedDB until synchronization. Do not clear browser data with pending submissions.
+Version 2.5.0 supports an owner and invited viewers and editors. Keep a private archive, share timed jars, attach photos and videos, explore favorites and annual stories, and import or export readable memories. The offline shell excludes private responses. Pending offline submissions live in account-scoped IndexedDB until synchronization. Do not clear browser data with pending submissions.
 
 ## Rövid útmutató
 

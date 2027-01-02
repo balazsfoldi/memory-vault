@@ -62,13 +62,14 @@ function App() {
   const [user, setUser] = useState<User>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const [offline, setOffline] = useState(!navigator.onLine);
   const [active, setActive] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const synchronizing = useRef(false);
   const [syncInfo, setSyncInfo] = useState("");
   async function replay() {
     if (!user || synchronizing.current) return;
-    if (!navigator.onLine) {
+    if (offline) {
       setJobs(await list(user.email));
       return;
     }
@@ -90,8 +91,10 @@ function App() {
             : "",
       );
       if (result.saved && active) await load(active);
-    } catch {
-      setSyncInfo("A helyi mentések ellenőrzése sikertelen.");
+    } catch (e) {
+      setSyncInfo(
+        "A helyi mentések ellenőrzése sikertelen. " + (e as Error)?.name,
+      );
     } finally {
       synchronizing.current = false;
     }
@@ -102,7 +105,7 @@ function App() {
     online();
     window.addEventListener("online", online);
     return () => window.removeEventListener("online", online);
-  }, [user, active, busy && !active]);
+  }, [user, active, busy && !active, offline]);
   useEffect(() => {
     const future = jobs
       .filter((j) => j.state === "FAILED")
@@ -114,7 +117,7 @@ function App() {
     );
     return () => clearTimeout(id);
   }, [jobs]);
-  const [offline, setOffline] = useState(!navigator.onLine);
+
   const [install, setInstall] = useState<Install>();
   const [jars, setJars] = useState<Collection[]>([]);
   const [link, setLink] = useState("");
@@ -291,13 +294,8 @@ function App() {
   }
   useEffect(() => {
     const online = () => {
-      setOffline(!navigator.onLine);
-      if (
-        navigator.onLine &&
-        document.querySelector("[name=account]") &&
-        !document.querySelector<HTMLTextAreaElement>("[name=text]")?.value
-      )
-        location.reload();
+      if (!navigator.onLine) setOffline(true);
+      else if (!document.querySelector("[name=account]")) setOffline(false);
     };
     const offer = (e: Event) => {
       e.preventDefault();
@@ -330,6 +328,46 @@ function App() {
       alive = false;
     };
   }, [current, user]);
+  useEffect(() => {
+    if (!offline) return;
+    let active = true;
+    const probe = async () => {
+      try {
+        const r = await fetch("/api/v1/health/live", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!active || !r.ok) return;
+        if (
+          document.querySelector<HTMLTextAreaElement>("[name=text]")?.value ||
+          document.querySelector<HTMLInputElement>("[name=files]")?.files
+            ?.length
+        )
+          return;
+        if (!user) {
+          const me = await fetch("/api/v1/auth/me", { cache: "no-store" });
+          if (!active) return;
+          if (me.ok) {
+            const account = await me.json();
+            if (!active) return;
+            setUser(account);
+            setError("");
+            await load();
+          }
+        }
+        if (active || !user) setOffline(false);
+      } catch {
+        return;
+      }
+    };
+    const timer = setInterval(() => void probe(), 1800);
+    window.addEventListener("online", probe);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("online", probe);
+    };
+  }, [offline, user]);
   function show(mode: typeof view) {
     setView(mode);
     setError("");
@@ -386,7 +424,7 @@ function App() {
           .filter((x): x is File => x instanceof File && x.size > 0);
         if (photos.length > 20) throw Error("Legfeljebb 20 fájl csatolható.");
         meta.mediaIds = [];
-        if (offline || !navigator.onLine) {
+        if (offline) {
           if (!body && !meta.title && !photos.length)
             throw Error("Írj néhány szót az emlékről.");
           await enqueue({

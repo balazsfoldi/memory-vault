@@ -35,6 +35,19 @@ async function transact<T>(
     db.close();
   }
 }
+type Packed = { name: string; type: string; bytes: ArrayBuffer };
+type Stored = Omit<Job, "files"> & { files: (File | Packed)[] };
+async function persist(job: Job, insert = false) {
+  const files: Packed[] = [];
+  for (const file of job.files)
+    files.push({
+      name: file.name,
+      type: file.type,
+      bytes: await file.arrayBuffer(),
+    });
+  const record = { ...job, files };
+  return transact((s) => (insert ? s.add(record) : s.put(record)));
+}
 export async function enqueue(job: Job) {
   try {
     const quota = await navigator.storage?.estimate?.();
@@ -44,15 +57,24 @@ export async function enqueue(job: Job) {
         job.files.reduce((n, f) => n + f.size, 65536)
     )
       throw Error();
-    await transact((s) => s.add(job));
+    await persist(job, true);
   } catch {
     throw Error(
       "Nem sikerült a helyi mentés. Ellenőrizd a böngésző tárhelyét, az űrlap nyitva maradt.",
     );
   }
 }
-export const list = (account: string): Promise<Job[]> =>
-  transact((s) => s.index("account").getAll(account));
+export async function list(account: string): Promise<Job[]> {
+  const rows: Stored[] = await transact((s) =>
+    s.index("account").getAll(account),
+  );
+  return rows.map((row) => ({
+    ...row,
+    files: row.files.map((f) =>
+      f instanceof File ? f : new File([f.bytes], f.name, { type: f.type }),
+    ),
+  }));
+}
 export const remove = (job: Job) => transact((s) => s.delete(job.entry.id));
 export async function retry(job: Job, collection = job.collection) {
   if (job.collection !== collection) {
@@ -62,7 +84,7 @@ export async function retry(job: Job, collection = job.collection) {
   job.state = "QUEUED";
   job.after = 0;
   job.attempts = 0;
-  await transact((s) => s.put(job));
+  await persist(job);
 }
 export async function sync(account: string, csrf: string) {
   const run = () => perform(account, csrf);
@@ -71,13 +93,13 @@ export async function sync(account: string, csrf: string) {
     : run();
 }
 async function perform(account: string, csrf: string) {
-  const jobs: Job[] = await transact((s) => s.index("account").getAll(account));
+  const jobs = await list(account);
   let saved = 0,
     unauthorized = false;
   for (const job of jobs) {
     if (job.state === "BLOCKED" || (job.after || 0) > Date.now()) continue;
     job.state = "UPLOADING";
-    await transact((s) => s.put(job));
+    await persist(job);
     const path = "/api/v1/collections/" + job.collection;
     const headers = { "x-csrf-token": csrf };
     try {
@@ -92,7 +114,7 @@ async function perform(account: string, csrf: string) {
         const id = (await r.json()).id;
         ids.push(id);
         await poster(file, id, csrf);
-        await transact((s) => s.put(job));
+        await persist(job);
       }
       const response = await fetch(path + "/memories", {
         method: "POST",
@@ -130,7 +152,7 @@ async function perform(account: string, csrf: string) {
               Math.min(300000, 2000 * 2 ** Math.min(job.attempts, 8)) *
                 (1 + Math.random() / 3),
             );
-      await transact((s) => s.put(job));
+      await persist(job);
       if (status === 401) {
         unauthorized = true;
         break;

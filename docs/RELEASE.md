@@ -1,8 +1,8 @@
-# Memory Vault 2.0.0
+# Memory Vault 2.5.0
 
 ## Upgrade
 
-Keep the previous source and protect a separate copy of the complete data directory, configuration and Caddy volumes before migration. Use the [Pi procedure](runbooks/PI.md) with the existing Compose project. Migrations 002–011 run in order under one SQLite write transaction. They add trash, rebuild the search index, add timed access, media metadata, reminders and collection lifecycle and cover fields. Migration 009 preserves existing IDs and password hashes while enabling guest roles. Migrations 010 and 011 add push configuration and favorites. Allow free space for the index rebuild, originals, thumbnails and backup staging.
+Keep the previous source and protect a separate copy of the complete data directory, configuration and Caddy volumes before migration. Use the [Pi procedure](runbooks/PI.md) with the existing Compose project. Migrations 002–013 run in order under one SQLite write transaction. They add trash, rebuild the search index, add timed access, media metadata, reminders and collection lifecycle and cover fields. Migration 009 preserves existing IDs and password hashes while enabling guest roles. Migrations 010 and 011 add push configuration and favorites. Migration 012 separates reminders by account and migration 013 adds notification options. Allow free space for the index rebuild, originals, thumbnails and backup staging.
 
 On failure, stop writes. Restore the complete compatible pre-upgrade data directory to a separate volume. Verify integrity, login and sample entries before changing routing. Never point an older API at an upgraded schema. See [encrypted backup](runbooks/BACKUP.md).
 
@@ -53,3 +53,13 @@ MV-022/025. Tested accent-independent result highlighting, private suggestions a
 ## 2.4.0
 
 MV-016/019/024. Migration 013 adds optional anniversary and skip-filled settings with bounded retries for push. Tested leap day, prior entries and sealed exclusion. Browser uploads report percentages and retry transient failures. Browser-decodable videos use their first frame, falling back to the play icon. Actual mobile push delivery requires device consent and remains unverified.
+
+### Release checks for 2.5
+
+T01–T07 and T18 use the API and browser scenarios for permissions, visibility, invitations and trash. T08–T14 and T19 combine API checks with offline photo restart and simulated submission failures. The browser checks retry timing and retained drafts, without proving every interruption or account transition. T16 includes path traversal. T17 uses a disposable restore. Full boundary coverage for T06, T11 and T15, device push refusal (T20), exhaustive shared-summary filtering (T21) and disk exhaustion (T22) remain unverified. Mobile browser emulation does not establish physical device accessibility or push delivery.
+
+The ARM64 API scan flagged [CVE-2023-45853](https://security-tracker.debian.org/tracker/CVE-2023-45853) for Bookworm zlib1g. Debian confirms that the affected MiniZip code is excluded from that build.
+
+## 2.5.0
+
+MV-028, T08/T14/T16/T19. Serialized uploads and imports, bounded Sharp resource use and fixed offline file recovery. Six Node tests passed. Chromium, Firefox and WebKit passed offline and keyboard scenarios. Chromium cold shell p75 1128 ms across five simulated mobile runs (4 Mbps, 80 ms). Production pnpm audit clean. ARM64 candidate Trivy scans before final browser fixes reported 61 API and 22 proxy HIGH findings pending review. Debian excludes the flagged critical MiniZip code. Physical device and full fault coverage remain open.

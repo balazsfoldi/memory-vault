@@ -91,7 +91,7 @@ export async function server(
       });
   });
   await app.register(swagger, {
-    openapi: { info: { title: "Memory Vault", version: "2.4.0" } },
+    openapi: { info: { title: "Memory Vault", version: "2.5.0" } },
   });
   await app.register(rate, { global: false });
   invitations(app, store);
@@ -150,6 +150,39 @@ export async function server(
   );
   app.register(
     async (api) => {
+      // Bound bytes in flight even on hosts without cgroup memory limits.
+      let activeTransfer = false;
+      api.addHook("onRequest", async (req, res) => {
+        if (
+          req.method !== "POST" ||
+          ![
+            "/api/v1/import",
+            "/api/v1/collections/:id/media",
+            "/api/v1/media/:id/poster",
+          ].includes(req.routeOptions.url || "")
+        )
+          return;
+        const token = req.headers.cookie?.match(
+          /(?:^|; *)mv=([a-f0-9]{64})(?:;|$)/,
+        )?.[1];
+        if (
+          !token ||
+          !db
+            .prepare("select 1 from sessions where hash=? and expires>?")
+            .get(sha(token), Date.now())
+        )
+          return fail(401);
+        if (req.headers["x-csrf-token"] !== sha("csrf" + token))
+          return fail(403);
+        if (activeTransfer) {
+          res.header("retry-after", "3");
+          return fail(429);
+        }
+        activeTransfer = true;
+        res.raw.once("close", () => {
+          activeTransfer = false;
+        });
+      });
       api.addHook("preHandler", async (req) => {
         const token =
           req.headers.cookie?.match(/(?:^|; *)mv=([a-f0-9]{64})(?:;|$)/)?.[1] ||

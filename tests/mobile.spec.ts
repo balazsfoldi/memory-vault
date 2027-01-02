@@ -4,6 +4,7 @@ test("Mobile installable shell, capture, reload, logout", async ({
   context,
   browser,
 }) => {
+  test.setTimeout(80000);
   await page.goto("/");
   const button = (name: string) => page.getByRole("button", { name });
   await page.getByLabel("E-mail-cím").fill("fiction@example.invalid");
@@ -150,6 +151,9 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(page.getByText(/Nincs kapcsolat/)).toBeVisible();
   await button("Új emlék").click();
   await page.getByLabel("Mi történt?").fill("Kapcsolat nélkül mentve");
+  await page
+    .locator("input[name=photos]")
+    .setInputFiles("apps/web/dist/icon-192.png");
   await button("Emlék mentése").click();
   await expect(page.getByText(/A készüléken mentve/)).toBeVisible();
   await page.reload();
@@ -163,9 +167,74 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await expect(button("Kapcsolat nélkül mentve")).toBeVisible();
   await button("Szinkronizálás").click();
   await expect(button("Kapcsolat nélkül mentve")).toHaveCount(1);
+  await expect(button("Kapcsolat nélkül mentve").locator("img")).toBeVisible();
+  await page.getByText("Profilom", { exact: true }).click();
+  page.once("dialog", (d) => d.dismiss());
+  await button("Böngészős értesítések engedélyezése").click();
+  await expect(page.getByText(/Emlékeztető ·/).first()).toBeVisible();
+  await page.getByText("Profilom", { exact: true }).click();
+  await context.setOffline(true);
+  await expect(page.getByText(/Nincs kapcsolat/)).toBeVisible();
+  await button("Új emlék").click();
+  await page.getByLabel("Mi történt?").fill("Blokkolt helyi próba");
+  await button("Emlék mentése").click();
+  await expect(page.getByText(/A készüléken mentve/)).toBeVisible();
+  const attempts: number[] = [];
+  await page.exposeFunction("recordAttempt", (time: number) => {
+    attempts.push(time);
+  });
+  await page.evaluate(() => {
+    const codes = [429, 503, 409, 403];
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      if (init?.method === "POST" && String(input).endsWith("/memories")) {
+        await (
+          window as Window &
+            typeof globalThis & {
+              recordAttempt: (time: number) => Promise<void>;
+            }
+        ).recordAttempt(Date.now());
+        if (codes.length === 1) window.fetch = original;
+        return new Response(null, {
+          status: codes.shift() ?? 403,
+          headers: { "retry-after": "1" },
+        });
+      }
+      return original(input, init);
+    };
+  });
+  await context.setOffline(false);
+  await page.getByText(/Helyi mentések \(/).click();
+  await expect(page.getByText(/Újrapróbálásra vár 429/)).toBeVisible();
+  await expect(page.getByText(/Újrapróbálásra vár 503/)).toBeVisible({
+    timeout: 8000,
+  });
+  expect(attempts[1]! - attempts[0]!).toBeGreaterThanOrEqual(1000);
+  await button("Újrapróbálás").click();
+  await expect(page.getByText(/Beavatkozás szükséges 409/)).toBeVisible();
+  await button("Újrapróbálás").click();
+  await expect(page.getByText(/Beavatkozás szükséges 403/)).toBeVisible();
+  const warning = page.waitForEvent("dialog").then(async (d) => {
+    const message = d.message();
+    await d.dismiss();
+    return message;
+  });
+  await button("Kilépés").click();
+  expect(await warning).toContain("Feltöltetlen");
+  await expect(
+    page.getByText("Blokkolt helyi próba", { exact: false }),
+  ).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await button("Helyi példány törlése").click();
+  await expect(page.getByText(/Helyi mentések \(/)).toHaveCount(0);
   await button("Kilépés").click();
   await expect(button("Belépés")).toBeVisible();
+
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
   await context.setOffline(true);
+  await expect(page.getByText(/Nincs kapcsolat/)).toBeVisible();
   await page.reload();
   await expect(page.getByText(/Nincs kapcsolat/)).toBeVisible();
   await expect(page.getByText("Ma kisütött a nap.")).toHaveCount(0);

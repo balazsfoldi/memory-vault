@@ -502,6 +502,24 @@ test("Owner, permissions, replay T09, reload and recovery", async (t) => {
         payload,
       });
     assert.equal((await submit(Buffer.from("invalid"))).statusCode, 422);
+    const traversal = Buffer.from(archive);
+    const original = Buffer.from("collections.json");
+    const replacement = Buffer.from("../lections.json");
+    assert.equal(original.length, replacement.length);
+    for (
+      let pos = traversal.indexOf(original);
+      pos >= 0;
+      pos = traversal.indexOf(original, pos + 1)
+    )
+      replacement.copy(traversal, pos);
+    const before = store.db
+      .prepare("select count(*) n from collections")
+      .get()?.n;
+    assert.equal((await submit(traversal)).statusCode, 422, "T16 traversal");
+    assert.equal(
+      store.db.prepare("select count(*) n from collections").get()?.n,
+      before,
+    );
     const dry = await submit(archive);
     assert.equal(dry.statusCode, 200);
     assert(dry.json().media >= 1);

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { open } from "@vault/db";
 import { server } from "./server.ts";
 const port = Number(process.env.PORT || 4000);
@@ -8,6 +9,8 @@ if (
 )
   throw Error("Use an exact HTTPS origin or localhost");
 import { purge } from "./files.ts";
+sharp.cache({ memory: 24, items: 32, files: 8 });
+sharp.concurrency(2);
 const store = open();
 const cleanup = () => {
   try {

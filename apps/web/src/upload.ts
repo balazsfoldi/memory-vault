@@ -27,9 +27,11 @@ export async function upload(
         resolve(new Response(null, { status: 503 }));
       xhr.send(file);
     });
-    if (![502, 503, 504].includes(response.status) || attempt >= 2)
+    if (![429, 502, 503, 504].includes(response.status) || attempt >= 2)
       return response;
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    await new Promise((r) =>
+      setTimeout(r, (response.status === 429 ? 3000 : 1000) * 2 ** attempt),
+    );
   }
 }
 export async function poster(file: File, id: string, csrf: string) {

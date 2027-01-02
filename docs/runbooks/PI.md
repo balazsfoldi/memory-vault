@@ -1,13 +1,13 @@
-# Raspberry Pi 5 · Memory Vault 2.0.0
+# Raspberry Pi 5 · Memory Vault 2.5.0
 
 ARM64 Raspberry Pi OS, futó Docker, Compose 2.24.4 vagy újabb, bash, curl és internetkapcsolat szükséges. A telepítő a Docker parancsot a jelenlegi felhasználóval futtatja. A Pi IP-címét érdemes lefoglalni a router DHCP-beállításaiban. A csomag külön, memory-vault-pi nevű projektet használ. A PC-n lévő fiókot és adatokat nem másolja át.
 
 ## Első indítás
 
-A memory-vault-2.0.0.tar.gz fájlt másold a Pi felhasználói könyvtárába. A Pi termináljában futtasd:
+A memory-vault-2.5.0.tar.gz fájlt másold a Pi felhasználói könyvtárába. A Pi termináljában futtasd:
 
 ```bash
-mkdir -p ~/memory-vault && tar -xzf ~/memory-vault-2.0.0.tar.gz -C ~/memory-vault && cd ~/memory-vault && bash scripts/pi.sh
+mkdir -p ~/memory-vault && tar -xzf ~/memory-vault-2.5.0.tar.gz -C ~/memory-vault && cd ~/memory-vault && bash scripts/pi.sh
 ```
 
 A telepítő helyben fordítja a képeket. Add meg a tulajdonos e-mail-címét és kétszer a 12–256 karakteres jelszót. A bevitel rejtett. A Docker-kötetek a Docker adattárán vannak. Ellenőrizd az SSD-t a kiírt útvonalon a findmnt -T paranccsal. Az automatikus induláshoz a Docker szolgáltatásnak is indulnia kell a rendszerrel.
