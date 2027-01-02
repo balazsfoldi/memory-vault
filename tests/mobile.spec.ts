@@ -115,13 +115,11 @@ test("Mobile installable shell, capture, reload, logout", async ({
     });
     await button("Új emlék").click();
     await page.getByLabel("Mi történt?").fill("Videópróba");
-    await page
-      .locator("input[name=photos]")
-      .setInputFiles({
-        name: "test.webm",
-        mimeType: "video/webm",
-        buffer: Buffer.from(bytes),
-      });
+    await page.locator("input[name=photos]").setInputFiles({
+      name: "test.webm",
+      mimeType: "video/webm",
+      buffer: Buffer.from(bytes),
+    });
     await button("Emlék mentése").click();
     await button("Videópróba").click();
     const src = await page.locator("video").getAttribute("src");
