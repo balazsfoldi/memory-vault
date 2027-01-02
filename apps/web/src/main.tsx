@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { enqueue, sync } from "./queue.ts";
+import { Outbox, OfflineCapture, identity } from "./Outbox.tsx";
+import { list, type Job, enqueue, sync } from "./queue.ts";
 import { Jar, Appearance, applyTheme } from "./Jar.tsx";
 import { Wrapped } from "./Wrapped.tsx";
 import { Places } from "./Places.tsx";
@@ -59,13 +60,24 @@ function App() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [active, setActive] = useState("");
+  const [jobs, setJobs] = useState<Job[]>([]);
   const synchronizing = useRef(false);
   const [syncInfo, setSyncInfo] = useState("");
   async function replay() {
-    if (!user || synchronizing.current || !navigator.onLine) return;
+    if (!user || synchronizing.current) return;
+    if (!navigator.onLine) {
+      setJobs(await list(user.email));
+      return;
+    }
     synchronizing.current = true;
     try {
       const result = await sync(user.email, user.csrf);
+      if (result.unauthorized) {
+        clear();
+        setError("A feltöltéshez jelentkezz be újra.");
+        return;
+      }
+      setJobs(await list(user.email));
       setSyncInfo(
         result.waiting
           ? result.waiting +
@@ -82,12 +94,23 @@ function App() {
     }
   }
   useEffect(() => {
-    if (!user) return;
+    if (!user || (busy && !active)) return;
     const online = () => void replay();
     online();
     window.addEventListener("online", online);
     return () => window.removeEventListener("online", online);
-  }, [user, active]);
+  }, [user, active, busy && !active]);
+  useEffect(() => {
+    const future = jobs
+      .filter((j) => j.state === "FAILED")
+      .map((j) => j.after || 0);
+    if (!future.length) return;
+    const id = setTimeout(
+      () => void replay(),
+      Math.min(2147483647, Math.max(500, Math.min(...future) - Date.now())),
+    );
+    return () => clearTimeout(id);
+  }, [jobs]);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [install, setInstall] = useState<Install>();
   const [jars, setJars] = useState<Collection[]>([]);
@@ -150,6 +173,9 @@ function App() {
   const current = jars.find((c) => c.id === active);
   function clear() {
     setUser(undefined);
+    setJobs([]);
+    localStorage.removeItem("vault-last");
+    localStorage.removeItem("vault-account");
     setSyncInfo("");
     setLink("");
     setMembers([]);
@@ -261,7 +287,15 @@ function App() {
     if (target) await select(target);
   }
   useEffect(() => {
-    const online = () => setOffline(!navigator.onLine);
+    const online = () => {
+      setOffline(!navigator.onLine);
+      if (
+        navigator.onLine &&
+        document.querySelector("[name=account]") &&
+        !document.querySelector<HTMLTextAreaElement>("[name=text]")?.value
+      )
+        location.reload();
+    };
     const offer = (e: Event) => {
       e.preventDefault();
       setInstall(e as Install);
@@ -280,6 +314,19 @@ function App() {
       await load();
     });
   }, []);
+  useEffect(() => {
+    let alive = true;
+    if (user && current && !current.closed && current.role !== "VIEWER")
+      void identity(user.email).then((key) => {
+        if (alive) {
+          localStorage.setItem("vault-last", current.id);
+          localStorage.setItem("vault-account", key);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [current, user]);
   function show(mode: typeof view) {
     setView(mode);
     setError("");
@@ -337,6 +384,7 @@ function App() {
             entry: { body, eventDate, meta, id: crypto.randomUUID() },
             files: photos,
           });
+          setJobs(await list(user.email));
           sessionStorage.removeItem("draft:" + user.email + ":" + active);
           dialog.current?.close();
           setSyncInfo(
@@ -428,6 +476,13 @@ function App() {
               disabled={busy}
               onClick={() =>
                 run(async () => {
+                  if (
+                    (await list(user.email)).length &&
+                    !confirm(
+                      "Feltöltetlen emlékek vannak ezen az eszközön. A Helyi mentések alatt letöltheted őket. Így is kijelentkezel?",
+                    )
+                  )
+                    return;
                   await api("/auth/logout", {});
                   clear();
                 })
@@ -445,6 +500,7 @@ function App() {
       )}
       {!user ? (
         <main className="welcome">
+          {offline && <OfflineCapture />}
           <section className="poster">
             {art}
             <h1>
@@ -503,6 +559,7 @@ function App() {
       ) : (
         <main className="dashboard">
           {syncInfo && <p role="status">{syncInfo}</p>}
+          <Outbox jobs={jobs} jars={jars} refresh={replay} />
           <nav aria-label="Gyűjtemények">
             <button disabled={disabled} onClick={replay}>
               Szinkronizálás

@@ -151,7 +151,14 @@ test("Mobile installable shell, capture, reload, logout", async ({
   await page.getByLabel("Mi történt?").fill("Kapcsolat nélkül mentve");
   await button("Emlék mentése").click();
   await expect(page.getByText(/A készüléken mentve/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Offline emlék", { exact: true })).toBeVisible();
+  await page.getByLabel("Fiók e-mail-címe").fill("fiction@example.invalid");
+  await page.getByLabel("Offline szöveg").fill("Újraindítás próba");
+  await page.getByRole("button", { name: "Helyi mentés", exact: true }).click();
+  await expect(page.getByText(/Helyben mentve/)).toBeVisible();
   await context.setOffline(false);
+  await expect(button("Újraindítás próba")).toBeVisible();
   await expect(button("Kapcsolat nélkül mentve")).toBeVisible();
   await button("Szinkronizálás").click();
   await expect(button("Kapcsolat nélkül mentve")).toHaveCount(1);

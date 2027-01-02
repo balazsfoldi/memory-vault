@@ -1,5 +1,14 @@
 import type { Entry } from "@vault/contracts";
-type Job = { account: string; collection: string; entry: Entry; files: File[] };
+export type Job = {
+  state?: "BLOCKED" | "FAILED" | "UPLOADING" | "QUEUED";
+  status?: number;
+  attempts?: number;
+  after?: number;
+  account: string;
+  collection: string;
+  entry: Entry;
+  files: File[];
+};
 const connection = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open("vault-outbox", 1);
@@ -41,10 +50,33 @@ export async function enqueue(job: Job) {
     );
   }
 }
+export const list = (account: string): Promise<Job[]> =>
+  transact((s) => s.index("account").getAll(account));
+export const remove = (job: Job) => transact((s) => s.delete(job.entry.id));
+export async function retry(job: Job, collection = job.collection) {
+  if (job.collection !== collection) {
+    job.collection = collection;
+    (job.entry.meta ??= {}).mediaIds = [];
+  }
+  job.state = "QUEUED";
+  job.after = 0;
+  job.attempts = 0;
+  await transact((s) => s.put(job));
+}
 export async function sync(account: string, csrf: string) {
+  const run = () => perform(account, csrf);
+  return navigator.locks
+    ? navigator.locks.request("memory-vault-sync", run)
+    : run();
+}
+async function perform(account: string, csrf: string) {
   const jobs: Job[] = await transact((s) => s.index("account").getAll(account));
-  let saved = 0;
+  let saved = 0,
+    unauthorized = false;
   for (const job of jobs) {
+    if (job.state === "BLOCKED" || (job.after || 0) > Date.now()) continue;
+    job.state = "UPLOADING";
+    await transact((s) => s.put(job));
     const path = "/api/v1/collections/" + job.collection;
     const headers = { "x-csrf-token": csrf };
     try {
@@ -55,7 +87,7 @@ export async function sync(account: string, csrf: string) {
           headers: { ...headers, "content-type": file.type },
           body: file,
         });
-        if (!r.ok) throw Error();
+        if (!r.ok) throw r;
         ids.push((await r.json()).id);
         await transact((s) => s.put(job));
       }
@@ -68,12 +100,40 @@ export async function sync(account: string, csrf: string) {
         },
         body: JSON.stringify(job.entry),
       });
-      if (!response.ok) continue;
+      if (!response.ok) throw response;
       await transact((s) => s.delete(job.entry.id));
       saved++;
-    } catch {
+    } catch (error) {
+      const status = error instanceof Response ? error.status : 0;
+      job.status = status;
+      job.attempts = (job.attempts || 0) + 1;
+      job.state =
+        status >= 400 && status < 500 && ![401, 408, 429].includes(status)
+          ? "BLOCKED"
+          : "FAILED";
+      const value =
+        error instanceof Response ? error.headers.get("retry-after") : null;
+      const delay = value
+        ? Number.isFinite(+value)
+          ? Number(value) * 1000
+          : Date.parse(value) - Date.now()
+        : 0;
+      job.after =
+        status === 401
+          ? 0
+          : Date.now() +
+            Math.max(
+              delay || 0,
+              Math.min(300000, 2000 * 2 ** Math.min(job.attempts, 8)) *
+                (1 + Math.random() / 3),
+            );
+      await transact((s) => s.put(job));
+      if (status === 401) {
+        unauthorized = true;
+        break;
+      }
       continue;
     }
   }
-  return { saved, waiting: jobs.length - saved };
+  return { saved, unauthorized, waiting: jobs.length - saved };
 }
